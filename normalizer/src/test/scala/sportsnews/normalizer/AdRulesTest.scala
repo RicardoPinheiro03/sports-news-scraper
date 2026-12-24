@@ -2,59 +2,95 @@ package sportsnews.normalizer
 
 class AdRulesTest extends munit.FunSuite:
 
-  private def marks(name: String): Boolean = AdRules.marksBox(name, AdRules.general.boxWords)
+  private val rules = AdRules.general
+
+  private def names(classes: String, id: String = "") = AdRules.namesOf(classes, id)
+  private def isAdvert(classes: String) = names(classes).exists(rules.advertNames.contains)
+  private def isBox(classes: String) = names(classes).exists(rules.boxNames.contains)
+
+  test("the names are the full classes and the id, in one form"):
+    assertEquals(
+      names(" Share__Buttons\n js-ad_target ", "Pub_1"),
+      Vector("share-buttons", "js-ad-target", "pub-1")
+    )
+    assertEquals(names("  ", ""), Vector.empty)
+
+  List(
+    "PUBLICIDADE",
+    "box adsbygoogle",
+    "ad-slot",
+    "ad-slot-2",
+    "ad-container",
+    "ad_wrapper",
+    "google-ads",
+    "google_ads_iframe_/123/x",
+    "div-gpt-ad-123-0",
+    "gpt-ad",
+    "banner-publicidade",
+    "publicidade-1"
+  ).foreach(name => test(s"'$name' can only be an advert")(assert(isAdvert(name))))
 
   List(
     "ad",
     "article ads",
-    "ad-top",
-    "box_pub",
-    "PUBLICIDADE",
-    "is-ad",
+    "pub_1",
+    "banner",
     "news related",
+    "related-news",
     "noticias-relacionadas",
     "share__buttons",
     "taboola-below",
-    "adsbygoogle"
-  ).foreach(name => test(s"'$name' marks a box")(assert(marks(name))))
+    "newsletter",
+    "comentarios",
+    "tags"
+  ).foreach(name => test(s"'$name' is a box")(assert(isBox(name) && !isAdvert(name))))
 
   List(
     "",
-    "   ",
     "-_-",
     "header",
-    "lead",
     "read-more-text",
-    "shadow",
     "publico",
-    "adepto",
     "badge",
-    "download",
     "no-ads",
     "has-related",
-    "comments-open",
-    "share-enabled",
-    "ad-free",
-    "tag-publicidade category-social",
-    "social-embed"
-  ).foreach(name => test(s"'$name' does not mark a box")(assert(!marks(name))))
-
-  test("the words before and after count only inside the same class name"):
-    assert(marks("no ads"))
-    assert(marks("ads open"))
+    "js-ad-target",
+    "pub-date",
+    "banner-top-margin",
+    "tag-responsabilidade-social",
+    "social-media-post",
+    "social-embed",
+    "comentarios-de-amorim",
+    "publicidade-enganosa",
+    "google-ads-vence-processo",
+    "tag-publicidade category-social"
+  ).foreach(name => test(s"'$name' is not a box")(assert(!isAdvert(name) && !isBox(name))))
 
   test("both websites and an unknown one use the general rules"):
     List("abola", "record", "outro", "").foreach: website =>
       assertEquals(AdRules.forWebsite(website), AdRules.general)
 
   test("extra rules are added to the general ones"):
-    val extra = AdRules(Set("x-box"), Set("caixa"), Set("a seguir"), Set("fim"))
+    val extra = AdRules(
+      Set("x-box"),
+      BoxNames(Set("anuncio"), Set("anuncio-\\d+".r)),
+      BoxNames(Set("caixa"), Set.empty),
+      Set("materia"),
+      Set("a seguir"),
+      Set("fim")
+    )
     val both = AdRules.general ++ extra
     assert(both.elements("x-box") && both.elements("script"))
-    assert(both.boxWords("caixa") && both.boxWords("ad"))
+    assert(both.advertNames.contains("anuncio-7") && both.advertNames.contains("ad-slot"))
+    assert(both.boxNames.contains("caixa") && both.boxNames.contains("ad"))
+    assert(both.articleNames("materia") && both.articleNames("texto"))
     assert(both.readAlsoLabels("a seguir") && both.readAlsoLabels("leia mais"))
     assert(both.adLines("fim") && both.adLines("pub"))
 
   test("labels are written in the form that the page text is compared in"):
     (AdRules.general.readAlsoLabels ++ AdRules.general.adLines).foreach: label =>
       assert(label.matches("[a-z]+( [a-z]+)*"), label)
+
+  test("names are written in the form that the page names are compared in"):
+    val all = rules.advertNames.names ++ rules.boxNames.names ++ rules.articleNames
+    all.foreach(name => assertEquals(names(name), Vector(name)))

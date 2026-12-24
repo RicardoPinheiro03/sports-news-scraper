@@ -115,9 +115,18 @@ object TextCleaner:
 
   private def hasLostCharacters(text: String): Boolean =
     text.indexOf(ReplacementCharacter) >= 0 ||
-      (1 until text.length - 1).exists { index =>
-        text.charAt(index) == '?' && isInsideWord(text.charAt(index - 1), text.charAt(index + 1))
+      text.split(' ').exists { word =>
+        (1 until word.length - 1).exists { index =>
+          word.charAt(index) == '?' && isInsideWord(word.charAt(index - 1), word.charAt(index + 1))
+        } && !isWebAddress(word)
       }
+
+  /** `https://a.pt/x?v=1`, `www.a.pt?v=1` or `a.pt/x?v=1`, where the `?` is correct. */
+  private def isWebAddress(word: String): Boolean =
+    webAddressStart.findPrefixOf(word.takeWhile(_ != '?')).isDefined
+
+  private val webAddressStart: Regex =
+    """[^\p{L}\p{N}]*+(?:(?:\p{L}++:)?https?://|www\.|[\p{L}\p{N}-]++(?:\.[\p{L}\p{N}-]++)++/)""".r
 
   /** In `ganha?Talvez` only a space is missing: a small letter never stands before a capital. */
   private def isInsideWord(before: Char, after: Char): Boolean =

@@ -11,9 +11,21 @@ import scala.jdk.CollectionConverters.*
   *   it is inside a link
   * @param inAdBox
   *   it is inside an inline element that looks like an ad
+  * @param isBreak
+  *   it stands for a `br`
   */
-private[normalizer] final case class Span(text: String, linked: Boolean, inAdBox: Boolean):
-  def isBlank: Boolean = Spaces.isBlank(text)
+private[normalizer] final case class Span(
+    text: String,
+    linked: Boolean,
+    inAdBox: Boolean,
+    isBreak: Boolean = false
+):
+  /** The clean text, to look at. The result is always cleaned from the raw text of a whole line,
+    * because spaces and broken letters can go over the edge of a span.
+    */
+  val cleaned: String = TextCleaner.clean(text).value
+
+  def isBlank: Boolean = cleaned.isEmpty
 
 private[normalizer] enum LineKind:
   case Paragraph, Subheading, Quote
@@ -22,13 +34,6 @@ private[normalizer] enum LineKind:
 private[normalizer] enum Draft:
   case Line(kind: LineKind, spans: Vector[Span])
   case Items(items: Vector[Vector[Span]], ordered: Boolean)
-
-private[normalizer] object Spaces:
-  private val spaces = "[\\s\\p{Z}]+".r
-
-  def collapse(text: String): String = spaces.replaceAllIn(text, " ").trim
-  def isBlank(text: String): Boolean =
-    text.forall(c => Character.isWhitespace(c) || Character.isSpaceChar(c))
 
 /** Reads the HTML of an article into parts, in the order of the page.
   *
@@ -46,7 +51,18 @@ private[normalizer] object ArticleHtml:
 
   import Token.*
 
-  private final case class Context(kind: LineKind, linked: Boolean, inAdBox: Boolean)
+  /** @param inList
+    *   an outer list makes the items
+    * @param inQuoteFigure
+    *   a caption here names the person who is quoted
+    */
+  private final case class Context(
+      kind: LineKind,
+      linked: Boolean = false,
+      inAdBox: Boolean = false,
+      inList: Boolean = false,
+      inQuoteFigure: Boolean = false
+  )
 
   private val headings = Set("h1", "h2", "h3", "h4", "h5", "h6")
 
@@ -109,7 +125,7 @@ private[normalizer] object ArticleHtml:
 
   def read(html: String, rules: AdRules): Vector[Draft] =
     val nodes = parse(html)
-    val start = Context(LineKind.Paragraph, linked = false, inAdBox = false)
+    val start = Context(LineKind.Paragraph)
     lines(Reader(rules, articleRoot(nodes)).readAll(nodes, start, Vector.empty))
 
   private def parse(html: String): Vector[Node] =
@@ -122,7 +138,7 @@ private[normalizer] object ArticleHtml:
   private def articleRoot(nodes: Vector[Node]): Option[Element] =
     val elements = nodes.collect { case element: Element => element }
     val hasLooseText = nodes.exists {
-      case text: TextNode => !Spaces.isBlank(text.getWholeText)
+      case text: TextNode => TextCleaner.clean(text.getWholeText).value.nonEmpty
       case _              => false
     }
     Option.when(elements.sizeIs == 1 && !hasLooseText)(elements.head)
@@ -154,20 +170,27 @@ private[normalizer] object ArticleHtml:
       val name = element.normalName
       val isBlock = blockElements(name)
       val isRoot = root.exists(_ eq element)
-      val isAdBox = !isRoot && hasBoxWord(element)
+      val isAdBox = !isRoot && !headings(name) && looksLikeAd(element)
+      val isSpeaker = name == "figcaption" && context.inQuoteFigure
       val removed =
-        rules.elements(name) || (!isRoot && isHidden(element)) || (isBlock && isAdBox)
+        (rules.elements(name) && !isSpeaker) || (!isRoot && isHidden(element)) ||
+          (isBlock && isAdBox)
 
       if removed then if isBlock then out :+ BlockEdge else out
       else
         name match
-          case "br"        => out :+ LineBreak
-          case "li"        => children(element, context, out :+ ItemEdge) :+ ItemEdge
+          case "br" => out :+ LineBreak
+          case "li" => children(element, context, out :+ ItemEdge) :+ ItemEdge
+          // The items of an inner list are items of the outer one, so they are made only once.
+          case "ul" | "ol" if context.inList =>
+            children(element, context, out :+ ItemEdge) :+ ItemEdge
           case "ul" | "ol" =>
-            val found = items(children(element, context, Vector.empty))
+            val found = items(children(element, context.copy(inList = true), Vector.empty))
             out :+ Part(Draft.Items(found, ordered = name == "ol"))
-          case "tr"                => row(element, context, out)
-          case "blockquote"        => block(element, context.copy(kind = LineKind.Quote), out)
+          case "tr"         => row(element, context, out)
+          case "blockquote" => block(element, context.copy(kind = LineKind.Quote), out)
+          case "figure"     => block(element, context.copy(inQuoteFigure = isQuote(element)), out)
+          case "figcaption" => block(element, context.copy(kind = LineKind.Paragraph), out)
           case _ if headings(name) => block(element, inHeading(context), out)
           case _ if isBlock        => block(element, context, out)
           case "a"                 => children(element, inInline(context, isAdBox, true), out)
@@ -198,9 +221,37 @@ private[normalizer] object ArticleHtml:
         val spans = cells.map(flat).reduce((a, b) => (a :+ separator) ++ b)
         out :+ Part(Draft.Line(context.kind, spans))
 
-    private def hasBoxWord(element: Element): Boolean =
-      AdRules.marksBox(element.className, rules.boxWords) ||
-        AdRules.marksBox(element.id, rules.boxWords)
+    private def looksLikeAd(element: Element): Boolean =
+      val names = AdRules.namesOf(element.className, element.id)
+      !names.exists(rules.articleNames) && (
+        names.exists(rules.advertNames.contains) ||
+          (names.exists(rules.boxNames.contains) && !hasMuchText(element))
+      )
+
+    private def hasMuchText(box: Element): Boolean =
+      def roomAfter(room: Int, node: Node): Int = node match
+        case _ if room < 0    => room
+        case text: TextNode   => room - text.text.trim.length
+        case element: Element =>
+          val name = element.normalName
+          if name == "a" || rules.elements(name) || isHidden(element) then room
+          else element.childNodes.asScala.foldLeft(room)(roomAfter)
+        case _ => room
+      roomAfter(maxAdText, box) < 0
+
+  /** The most text outside of links that a box with ads, shares or related news can have. */
+  private val maxAdText = 200
+
+  /** With an image, the caption is about the image. */
+  private def isQuote(figure: Element): Boolean =
+    hasOwn(figure, Set("blockquote")) && !hasOwn(figure, Set("img", "picture", "video"))
+
+  /** Does not look into a figure inside the figure, which has its own caption. */
+  private def hasOwn(parent: Element, names: Set[String]): Boolean =
+    parent.children.asScala.exists { child =>
+      val name = child.normalName
+      name != "figure" && (names(name) || hasOwn(child, names))
+    }
 
   private val displayNone = "(?i)(^|;)\\s*display\\s*:\\s*none\\s*(!|;|$)".r.unanchored
 
@@ -210,6 +261,7 @@ private[normalizer] object ArticleHtml:
       displayNone.matches(element.attr("style"))
 
   private val space = Span(" ", linked = false, inAdBox = false)
+  private val lineBreak = space.copy(isBreak = true)
 
   /** All text of the tokens on one line. Every edge becomes a space. */
   private def flat(tokens: Vector[Token]): Vector[Span] = tokens.flatMap {
@@ -270,7 +322,8 @@ private[normalizer] object ArticleHtml:
     tokens
       .foldLeft(Lines(Vector.empty, LineKind.Paragraph, Vector.empty, 0)) {
         case (state, Words(span, kind)) => state.add(span, kind)
-        case (state, LineBreak) => state.copy(open = state.open :+ space, breaks = state.breaks + 1)
+        case (state, LineBreak)         =>
+          state.copy(open = state.open :+ lineBreak, breaks = state.breaks + 1)
         case (state, BlockEdge | ItemEdge) => state.close
         case (state, Part(draft))          =>
           val closed = state.close

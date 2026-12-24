@@ -1,5 +1,18 @@
 package sportsnews.normalizer
 
+import scala.util.matching.Regex
+
+/** Names of classes and ids. A name is compared as a whole: `ad` is not a part of `js-ad-target`.
+  * Names and patterns are written in small letters, with one `-` where a page has `-`, `_` or `__`.
+  */
+final case class BoxNames(names: Set[String], patterns: Set[Regex]):
+  def ++(other: BoxNames): BoxNames = BoxNames(names ++ other.names, patterns ++ other.patterns)
+
+  def contains(name: String): Boolean = names(name) || patterns.exists(_.matches(name))
+
+object BoxNames:
+  val empty: BoxNames = BoxNames(Set.empty, Set.empty)
+
 /** What is not part of the article. Only data, so that a new rule needs no new code.
   *
   * Labels and lines are written in small letters, without accents and without punctuation at the
@@ -7,8 +20,13 @@ package sportsnews.normalizer
   *
   * @param elements
   *   HTML elements that never hold article text
-  * @param boxWords
-  *   words in a class or an id that mark a box with ads, shares or related news
+  * @param advertNames
+  *   classes and ids that can only mean an advert
+  * @param boxNames
+  *   classes and ids of boxes with shares, related news or perhaps ads. A box with much text is
+  *   kept, because its name can also be used for a part of the article.
+  * @param articleNames
+  *   classes and ids of article text. They win over the names above.
   * @param readAlsoLabels
   *   the start of a line that sends the reader to another article
   * @param adLines
@@ -16,19 +34,24 @@ package sportsnews.normalizer
   */
 final case class AdRules(
     elements: Set[String],
-    boxWords: Set[String],
+    advertNames: BoxNames,
+    boxNames: BoxNames,
+    articleNames: Set[String],
     readAlsoLabels: Set[String],
     adLines: Set[String]
 ):
   def ++(other: AdRules): AdRules = AdRules(
     elements ++ other.elements,
-    boxWords ++ other.boxWords,
+    advertNames ++ other.advertNames,
+    boxNames ++ other.boxNames,
+    articleNames ++ other.articleNames,
     readAlsoLabels ++ other.readAlsoLabels,
     adLines ++ other.adLines
   )
 
 object AdRules:
-  val empty: AdRules = AdRules(Set.empty, Set.empty, Set.empty, Set.empty)
+  val empty: AdRules =
+    AdRules(Set.empty, BoxNames.empty, BoxNames.empty, Set.empty, Set.empty, Set.empty)
 
   val general: AdRules = AdRules(
     elements = Set(
@@ -54,31 +77,107 @@ object AdRules:
       // The caption of an image. We do not show images.
       "figcaption"
     ),
-    boxWords = Set(
-      "ad",
-      "ads",
-      "adsbygoogle",
-      "advert",
-      "adverts",
-      "advertisement",
-      "advertising",
-      "banner",
-      "comentarios",
-      "comments",
-      "newsletter",
-      "outbrain",
-      "partilha",
-      "partilhar",
-      "pub",
-      "publicidade",
-      "related",
-      "relacionadas",
-      "relacionados",
-      "share",
-      "sharing",
-      "social",
-      "taboola",
-      "tags"
+    advertNames = BoxNames(
+      Set(
+        "adsbygoogle",
+        "advertisement",
+        "advertising",
+        "banner-ad",
+        "banner-ads",
+        "banner-pub",
+        "banner-publicidade",
+        "google-ad",
+        "google-ads",
+        "publicidade"
+      ),
+      Set(
+        "(div-)?gpt-ad(-.*)?".r,
+        "google-ads?-(iframe|container|slot|\\d).*".r,
+        "(ad|publicidade)-(banner|block|box|container|placeholder|slot|unit|wrapper)(-\\d+)?".r,
+        "publicidade-\\d+".r
+      )
+    ),
+    boxNames = BoxNames(
+      Set(
+        "ad",
+        "addthis",
+        "addtoany",
+        "ads",
+        "advert",
+        "adverts",
+        "article-tags",
+        "artigos-relacionados",
+        "banner",
+        "botoes-partilha",
+        "comentarios",
+        "comments",
+        "conteudos-relacionados",
+        "disqus-thread",
+        "fb-comments",
+        "lista-tags",
+        "newsletter",
+        "newsletter-box",
+        "newsletter-form",
+        "newsletter-signup",
+        "noticias-relacionadas",
+        "outbrain",
+        "partilha",
+        "partilhar",
+        "post-tags",
+        "pub",
+        "relacionadas",
+        "relacionados",
+        "related",
+        "related-articles",
+        "related-content",
+        "related-links",
+        "related-news",
+        "related-posts",
+        "related-stories",
+        "share",
+        "share-bar",
+        "share-buttons",
+        "share-links",
+        "share-tools",
+        "sharethis",
+        "sharing",
+        "social",
+        "social-bar",
+        "social-buttons",
+        "social-icons",
+        "social-links",
+        "social-share",
+        "social-share-buttons",
+        "social-sharing",
+        "taboola",
+        "tag-list",
+        "tags",
+        "tags-list"
+      ),
+      Set("(ad|pub|banner)-\\d+".r, "(taboola|outbrain)-.*".r)
+    ),
+    articleNames = Set(
+      "article-body",
+      "article-content",
+      "article-text",
+      "articlebody",
+      "body",
+      "content",
+      "conteudo",
+      "corpo",
+      "corpo-artigo",
+      "corpo-noticia",
+      "entry-content",
+      "news-body",
+      "news-content",
+      "noticia-corpo",
+      "noticia-texto",
+      "post-body",
+      "post-content",
+      "story-body",
+      "text",
+      "texto",
+      "texto-noticia"
     ),
     readAlsoLabels = Set(
       "leia ainda",
@@ -111,19 +210,10 @@ object AdRules:
 
   def forWebsite(website: String): AdRules = general ++ extras.getOrElse(website, empty)
 
-  /** Words that change the meaning of a box word next to them. `no-ads` or `comments-open`
-    * describes the article around it, and `social-embed` can be a post that the article quotes.
-    */
-  private val before = Set("category", "has", "no", "not", "sem", "tag", "with", "without")
-  private val after = Set("closed", "disabled", "embed", "enabled", "free", "open")
-
-  /** True if a class or id has one of the box words as a full word: `ad-top`, but not `header`. */
-  def marksBox(classOrId: String, boxWords: Set[String]): Boolean =
-    classOrId.toLowerCase.split("\\s+").exists { name =>
-      val words = name.split("[-_]+").toVector
-      words.indices.exists { i =>
-        boxWords(words(i)) &&
-        !words.lift(i - 1).exists(before) &&
-        !words.lift(i + 1).exists(after)
-      }
-    }
+  /** The classes and the id of an element, in the form of [[BoxNames]]. */
+  def namesOf(classes: String, id: String): Vector[String] =
+    s"$classes $id".toLowerCase
+      .split("\\s+")
+      .toVector
+      .filter(_.nonEmpty)
+      .map(_.replaceAll("[-_]+", "-"))

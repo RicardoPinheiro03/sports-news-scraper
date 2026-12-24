@@ -45,7 +45,7 @@ A wrong value stops the app at the start, with a clear error.
 | gRPC code | Meaning | Try again? |
 |---|---|---|
 | `OK` | The clean title and parts. A premium article has only a title. | |
-| `INVALID_ARGUMENT` | The title is empty, or longer than 1,000 characters, or the content is longer than 1,000,000 characters | No |
+| `INVALID_ARGUMENT` | The title is empty, or longer than 1,000 characters, or the content is longer than 1,000,000 characters or has more than 1,000 HTML tags | No |
 | `FAILED_PRECONDITION` | No text was left in the content. The page layout has probably changed. | No, check the website first |
 | `RESOURCE_EXHAUSTED` | The message is larger than 4 MB | No |
 | `INTERNAL` | A bug in the normalizer. The log shows where. | Yes, a few times |
@@ -53,6 +53,20 @@ A wrong value stops the app at the start, with a clear error.
 When `is_premium` is not set, an article without content is fine and gives only the title.
 
 The server also has the standard health service, `grpc.health.v1.Health`. The command `health` asks it, and Docker runs that command every 30 seconds.
+
+## Limits
+
+| Limit | Value | Why |
+|---|---|---|
+| Title | 1,000 characters | No real title is longer |
+| Content | 1,000,000 characters | Time and memory |
+| HTML tags in the content | 1,000 | A few tags can need much memory, because the HTML reader copies open formatting tags into each new paragraph |
+| Articles with more than 500 tags | 2 at the same time | The others wait for their turn |
+| Articles in progress | 1 for each CPU, at most 4 | Each one needs memory |
+
+The normalizer counts each `<` as a tag, so an opening and a closing tag are two. A real article has a few hundred. The content of a premium article is never read, so its tags are not counted.
+
+The numbers were measured with 4 CPUs and the memory of a container of 512 MB: 8 of the worst articles at the same time are cleaned in about 5 seconds or less. Java gets half of the memory for its objects. The rest is for Java itself, the network and the health check, which is a second small Java. Measure again before you raise a limit or give the container less memory.
 
 ## Log
 
@@ -75,5 +89,5 @@ A message that is too large never reaches our code. For that, gRPC writes its ow
 | `server/NormalizerServer` | The gRPC server: threads, errors, health and stopping |
 | `server/Commands` | The commands `health` and `clean` |
 
-- The normalizer uses one cleaning thread for each CPU. Health checks have their own threads, so they are answered when all cleaners are busy.
+- The normalizer uses one cleaning thread for each CPU, but at most 4. Health checks have their own threads, so they are answered when all cleaners are busy.
 - When it is asked to stop, it takes no new calls and gives the running ones up to 20 seconds.

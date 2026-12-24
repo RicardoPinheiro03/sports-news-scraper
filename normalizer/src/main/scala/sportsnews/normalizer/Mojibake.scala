@@ -47,6 +47,7 @@ private[normalizer] object Mojibake:
         sequenceAt(text, index).filter(isBroken(text, index, _, out, quotes)) match
           case Some(sequence) =>
             out.append(Character.toString(sequence.char))
+            if hasLostSpace(text, index) then out.append(' ')
             loop(index + sequence.length)
           case None =>
             out.append(text.charAt(index))
@@ -54,6 +55,18 @@ private[normalizer] object Mojibake:
 
     loop(0)
     out.toString
+
+  /** `Ã` and U+00A0 are a broken `à`. In `Ã\u00a0noite` something already joined the U+00A0 and the
+    * space after it. Only `às`, `àquele` and `àquilo` have a letter directly after the `à`.
+    */
+  private def hasLostSpace(text: String, index: Int): Boolean =
+    text.startsWith("Ã\u00a0", index) && isLetter(charAt(text, index + 2)) &&
+      !(index > 0 && isLetter(text.charAt(index - 1))) &&
+      !startsWithContraction(text.slice(index + 2, index + 6))
+
+  private def startsWithContraction(rest: String): Boolean =
+    rest.startsWith("quel") || rest.startsWith("quil") ||
+      (rest.startsWith("s") && !rest.lift(1).exists(isLetter))
 
   /** Reads the characters at `index` as the bytes of one UTF-8 character.
     *
@@ -106,8 +119,7 @@ private[normalizer] object Mojibake:
           second = second,
           before = charBefore(out, 1),
           beforeThat = charBefore(out, 2),
-          after = charAt(text, index + 2),
-          rest = text.slice(index + 2, index + 6)
+          after = charAt(text, index + 2)
         )
         if first == 'Â' then isBrokenSign(sequence.char, around)
         else isBrokenLetter(around, isQuoteMark = quotes.isMark(second, index))
@@ -117,8 +129,7 @@ private[normalizer] object Mojibake:
       second: Char,
       before: Char,
       beforeThat: Char,
-      after: Char,
-      rest: String
+      after: Char
   )
 
   /** `Âº` for `º`. No Portuguese word ends in `Â`, so only a few cases are correct text. */
@@ -140,10 +151,7 @@ private[normalizer] object Mojibake:
   /** `Ã“scar`, `Ã©`. A quoted letter `Ã` stays. */
   private def isBrokenAtWordStart(around: Around, isQuoteMark: Boolean): Boolean =
     import around.*
-    if first == 'Ã' && second == '\u00a0' then
-      // `à`, `às`, `àquela`, `àquilo`. In other words the space is real.
-      !isLetter(after) || (after == 's' && !rest.lift(1).exists(isLetter)) ||
-      rest.startsWith("quel") || rest.startsWith("quil")
+    if first == 'Ã' && second == '\u00a0' then true // `à`, `às`, `àquela`
     else (isLetter(after) && !isQuoteMark) || (first == 'Ã' && wordEndHalves(second))
 
   /** The dangerous case: the capital before can belong to a correct word such as `AMANHÃ`. */

@@ -36,6 +36,12 @@ final class NormalizerServer private (
 
 object NormalizerServer:
   private val maxMessageBytes = 4 * 1024 * 1024
+  // Each article in progress needs memory, and the limits were measured with this many. Without
+  // this, a small container on a machine with many CPUs would run out of memory.
+  private val maxCleaners = 4
+
+  /** The number of threads that clean articles. */
+  def cleaners(cpus: Int): Int = math.min(cpus, maxCleaners)
 
   /** Port 0 takes any free port. */
   def start(
@@ -44,7 +50,7 @@ object NormalizerServer:
       log: String => Unit,
       cpus: Int = Runtime.getRuntime.availableProcessors
   ): NormalizerServer =
-    val cleaning = Executors.newFixedThreadPool(cpus)
+    val cleaning = Executors.newFixedThreadPool(cleaners(cpus))
     // gRPC gets its own threads, so that health checks are answered while all cleaners are busy.
     val calls = Executors.newFixedThreadPool(2)
     val executor =
@@ -55,7 +61,7 @@ object NormalizerServer:
       .executor(calls)
       .maxInboundMessageSize(maxMessageBytes)
       // More calls than this wait at the client, so that they don't fill our memory.
-      .maxConcurrentCallsPerConnection(cpus * 4)
+      .maxConcurrentCallsPerConnection(cleaners(cpus) * 4)
       .addService(Contract.bind(handler(normalize, log, executor), executor))
       .addService(health.getHealthService)
       .build()

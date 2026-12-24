@@ -221,7 +221,7 @@ class ContentCleanerTest extends munit.FunSuite:
 
   // Boxes with an ad class or id
 
-  checkRemoved("a box with an ad class", "<div class='box ad-top'><p>lixo</p></div>")
+  checkRemoved("a box with an ad class", "<div class='box ad-slot'><p>lixo</p></div>")
   checkRemoved("a box with an ad id", "<div id='pub_1'>lixo</div>")
   checkRemoved("a list of tags", "<ul class='tags'><li>lixo</li></ul>")
   checkRemoved(
@@ -240,6 +240,44 @@ class ContentCleanerTest extends munit.FunSuite:
     "<header class='header'>A</header><p class='lead'>B</p><p class='read-more-text'>C</p>" +
       "<p class='shadow publico'>D</p><div class='no-ads'>E</div>"
   )(Paragraph("A"), Paragraph("B"), Paragraph("C"), Paragraph("D"), Paragraph("E"))
+
+  List(
+    "<h2 id='comentarios-de-amorim'>Texto</h2>",
+    "<h2 id='projeto-social-do-benfica'>Texto</h2>",
+    "<h2 id='newsletter'>Texto</h2>",
+    "<h3 class='publicidade'>Texto</h3>"
+  ).foreach(html => checkKept(s"the heading $html", html)(Subheading("Texto")))
+
+  List(
+    "post tag-responsabilidade-social",
+    "article-body has-social-share",
+    "article-body js-ad-target",
+    "article-body banner-top-margin",
+    "pub-date",
+    "social-media-post",
+    "ad article-body",
+    "publicidade texto"
+  ).foreach: name =>
+    checkKept(s"a box with the class '$name'", s"<div class='$name'><p>Texto</p></div>")(
+      Paragraph("Texto")
+    )
+
+  private val longText = "Não é lixo. ".repeat(20).trim
+
+  checkKept(
+    "a box with much text outside links",
+    s"<div class='related'><p>$longText</p></div><div id='social'>$longText</div>"
+  )(Paragraph(longText), Paragraph(longText))
+  checkRemoved(
+    "a box with much text in links",
+    s"<div class='related'><b>Mais</b> <a>$longText</a><a><b>$longText</b></a></div>"
+  )
+  checkRemoved(
+    "a box with much text that is never shown",
+    s"<div class='newsletter'>Assine<form>$longText</form><p hidden>$longText</p></div>"
+  )
+  checkRemoved("an advert with much text", s"<div class='publicidade'><p>$longText</p></div>")
+  checkRemoved("a heading in an ad box", "<div id='div-gpt-ad-123-0'><h2>lixo</h2></div>")
 
   test("the root element is never removed because of its attributes"):
     val html = "\n<div class='ad related' id='pub' style='display:none' hidden><p>Olá</p></div>\n"
@@ -326,6 +364,115 @@ class ContentCleanerTest extends munit.FunSuite:
     Paragraph("Publicidade | 3")
   )
 
+  checkKept(
+    "a list with sentences or results after a label",
+    "<h3>Saiba mais</h3><ul><li>O <a>Benfica</a> venceu por 2-0 em casa.</li></ul>" +
+      "<h3>Saiba mais</h3><ul><li><a>Benfica</a> 2-0 <a>Porto</a></li></ul>" +
+      "<h3>Saiba mais</h3><ul><li><a>Um</a></li><li>Dois</li></ul>"
+  )(
+    ItemList(Vector("O Benfica venceu por 2-0 em casa."), false),
+    ItemList(Vector("Benfica 2-0 Porto"), false),
+    ItemList(Vector("Um", "Dois"), false)
+  )
+  checkRemoved(
+    "links with a time or a date after a label",
+    "<p>Saiba mais</p><ul><li>12h30 | <a>Um</a></li><li><a>Dois</a> – 24/12/2026, 9:05</li></ul>" +
+      "<p>24/12 <a>Três</a></p>"
+  )
+  checkRemoved(
+    "subheadings that are only links after a label",
+    "<h2>Leia também</h2><h3><a>Um</a></h3><p><a>Dois</a></p><h3><a>Três</a></h3>"
+  )
+  checkKept("a normal subheading after a label", "<h2>Leia também</h2><h3>O <a>jogo</a></h3>")(
+    Subheading("O jogo")
+  )
+  checkRemoved(
+    "links after a label and an empty part with a hidden character",
+    "<p>Leia também</p><p>&#8203;</p><p>Â&nbsp;</p><p><a>Um</a></p>"
+  )
+
+  // Lines between line breaks
+
+  private def checkLines(name: String, lines: String)(expected: String*)(using
+      munit.Location
+  ): Unit = check(s"lines: $name", s"<p>$lines</p>")(expected.map(Paragraph(_))*)
+
+  checkLines("an ad line", "Um golo.<br>PUB<br>Dois.")("Um golo. Dois.")
+  checkLines("an ad line without full stops", "Um golo<br><b>PUB</b><br>Dois")("Um golo Dois")
+  checkLines("a label with a link", "Um golo.<br>Leia também: <a>Outra</a><br>Dois.")(
+    "Um golo. Dois."
+  )
+  checkLines(
+    "a label with links under it",
+    "Um.<br>Leia também<br><a>A</a><br>- <a>B</a><br>Dois."
+  )(
+    "Um. Dois."
+  )
+  checkLines("an ad line at the start and at the end", "PUB<br>Um.<br>Publicidade")("Um.")
+  checkLines("only ad lines", "PUB<br>Publicidade")()
+  checkLines("a label at the end, with links in the next part", "Um.<br>Saiba mais</p><p><a>A</a>")(
+    "Um."
+  )
+  checkLines("ad words in the middle of a sentence", "O dinheiro da<br>publicidade<br>subiu.")(
+    "O dinheiro da publicidade subiu."
+  )
+  checkLines("the last word of a sentence", "O clube vive de<br>publicidade.")(
+    "O clube vive de publicidade."
+  )
+  checkLines("the first word of a sentence", "É assim.<br>Publicidade<br>nas camisolas rende.")(
+    "É assim. Publicidade nas camisolas rende."
+  )
+  checkLines(
+    "a label that starts a sentence",
+    "É assim.<br>Leia mais<br><a>aqui</a><br>sobre isto."
+  )(
+    "É assim. Leia mais aqui sobre isto."
+  )
+  checkLines("a link on its own line", "Um.<br><a>Dois</a><br>Três.")("Um. Dois Três.")
+
+  // Captions
+
+  checkKept(
+    "the speaker under a quote",
+    "<figure><blockquote><p>Vamos ganhar</p></blockquote><figcaption>— Rui <b>Costa</b></figcaption>" +
+      "</figure>"
+  )(Quote("Vamos ganhar"), Paragraph("— Rui Costa"))
+  List("<img src='x'>", "<picture></picture>", "<video></video>").foreach: media =>
+    checkKept(
+      s"a quote but not the caption of $media",
+      s"<figure>$media<blockquote>Olá</blockquote><figcaption>Foto</figcaption></figure>"
+    )(Quote("Olá"))
+  checkRemoved(
+    "a caption without a quote",
+    "<figure><figcaption>Foto</figcaption></figure><figure><blockquote></blockquote><figure>" +
+      "<figcaption>Foto</figcaption></figure></figure>"
+  )
+
+  // Broken letters
+
+  check(
+    "a broken à keeps its space until it is repaired",
+    "<p>\n Ã\u00a0 noite, Ã\u00a0s 20h,\n SÃ³Â\u00a0um golo \n</p><p>Ã&nbsp;noite</p>" +
+      "<h2>Dali Ã&nbsp;</h2><ul><li>Ã&nbsp;\n tarde</li><li>Ã&nbsp;</li></ul>" +
+      "<table><tr><td>Ã&nbsp;</td><td>Â&nbsp;</td><td>Ã&nbsp;s 20h</td></tr></table>"
+  )(
+    Paragraph("à noite, às 20h, Só um golo"),
+    Paragraph("à noite"),
+    Subheading("Dali à"),
+    ItemList(Vector("à tarde", "à"), false),
+    Paragraph("à | às 20h")
+  )
+  checkRemoved(
+    "a broken label",
+    "<p>Leia tambÃ©m:Â&nbsp;<a>Um</a></p><p>Ver tambÃ©m</p><p>â€“ <a>Dois</a></p>"
+  )
+  check("line ends in the source are spaces", "<p>Um\r\ndois\ftrês<a>\nquatro</a>\n</p>")(
+    Paragraph("Um dois três quatro")
+  )
+
+  test("a byte order mark before the root element is not text"):
+    assertEquals(blocks("\ufeff<div class='ad'>Olá</div>"), Vector(Paragraph("Olá")))
+
   // Bad input
 
   check("escaped HTML is only text", "<p>&lt;script&gt;alert(1)&lt;/script&gt; ção</p>")(
@@ -403,6 +550,14 @@ class ContentCleanerTest extends munit.FunSuite:
     "inline ads" -> "<a class=ad>x</a>".repeat(58000),
     "list items" -> "<li>é".repeat(200000),
     "one list" -> ("<ul>" + "<li>é".repeat(200000)),
+    "nested lists" -> ("<ul>".repeat(250) + "<li>x".repeat(195000)),
+    "nested list items" -> ("<ul><li>".repeat(125) + "<li>x".repeat(195000)),
+    "nested tables" -> ("<table><tr><td>".repeat(80) + "<p>x".repeat(240000)),
+    "nested rows" -> ("<table><tr><td>a<td>".repeat(80) + "<p>x".repeat(240000)),
+    "nested figures" -> ("<figure>".repeat(250) + "<p>x".repeat(240000)),
+    "captions" -> ("<figure>" + "<figcaption>x".repeat(75000) + "<blockquote>x"),
+    "nested boxes" -> ("<div class=related>".repeat(250) + "<a>x</a>".repeat(120000) + longText),
+    "lines" -> "PUB<br>x.<br>".repeat(75000),
     "one row" -> ("<table><tr>" + "<td>é".repeat(200000)),
     "open brackets" -> "<".repeat(1000000),
     "one long class" -> s"<p>a<p class='${"ad-x ".repeat(200000)}'>b",
@@ -412,7 +567,7 @@ class ContentCleanerTest extends munit.FunSuite:
       val start = System.nanoTime()
       val _ = blocks(html)
       val seconds = (System.nanoTime() - start) / 1e9
-      assert(seconds < 15, s"took $seconds seconds")
+      assert(seconds < 3, s"took $seconds seconds")
 
   test("a small stack is enough for the deepest page"):
     @volatile var found = Vector.empty[String]

@@ -133,6 +133,7 @@ class TextCleanerTest extends munit.FunSuite:
     "â€œSimâ€\u009d â€“ disse â€˜eleâ€™â€¦" -> "“Sim” – disse ‘ele’…",
     s"Ã$nbsp tarde, Ã${nbsp}s 20h, Ã${nbsp}quela hora" -> "à tarde, às 20h, àquela hora",
     s"Ã$nbsp" -> "à",
+    s"Ã$nbsp noite, Ã${nbsp}noite, Ã${nbsp}sombra (Ã${nbsp}Luz)" -> "à noite, à noite, à sombra (à Luz)",
     "Ã\u0081gua, Ã\u008dris" -> "Água, Íris",
     "SÃ³, SÃ©, VÃª, HÃ¡, JÃ¡ Ã©" -> "Só, Sé, Vê, Há, Já é",
     s"SÃ³Â${nbsp}um" -> "Só um",
@@ -238,6 +239,28 @@ class TextCleanerTest extends munit.FunSuite:
     )
   }
 
+  test("a question mark in a web address is not a lost letter") {
+    Vector(
+      "https://youtube.com/watch?v=abc",
+      "Veja (http://example.test/a?b=c&d=e?f) já",
+      "vídeo:https://example.test/?q=a",
+      "www.example.test?id=a",
+      "em example.test/jogo?id=a."
+    ).foreach(text => assertEquals(TextCleaner.clean(text), CleanText(text, Set.empty)))
+  }
+
+  test("a lost letter next to a web address still gives a warning") {
+    Vector(
+      "https://example.test/watch?v=abc Jo?o",
+      "Jo?o:https://example.test",
+      "fim.N?o foi",
+      "Jo?o/Rui",
+      "https://example.test/\uFFFD"
+    ).foreach { text =>
+      assertEquals(TextCleaner.clean(text), CleanText(text, Set(Warning.LostCharacters)))
+    }
+  }
+
   // Large input
 
   test("one million characters finish quickly") {
@@ -265,7 +288,12 @@ class TextCleanerTest extends munit.FunSuite:
       "🏴",
       "\u0301",
       "\u0301\u0316",
-      "não é "
+      "não é ",
+      "a?b",
+      "a?b ",
+      "a.b/?c ",
+      "a.",
+      s"Ã${nbsp}a"
     )
     val inputs = pieces.map(piece => piece.repeat(size / piece.length)) ++
       Vector("&" + "a" * size, "&#" + "9" * size, "<b " + " " * size, "<b a=" + "x" * size)

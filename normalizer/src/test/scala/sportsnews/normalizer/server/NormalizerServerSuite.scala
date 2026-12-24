@@ -120,6 +120,10 @@ class NormalizerServerSuite extends munit.FunSuite:
         Left((Code.INVALID_ARGUMENT, "content is longer than 1000000 characters"))
       )
       assertEquals(
+        problem(free(content = "<p>á" * 1_001)),
+        Left((Code.INVALID_ARGUMENT, "content has more than 1000 HTML tags"))
+      )
+      assertEquals(
         problem(free()),
         Left((Code.FAILED_PRECONDITION, "a free article has no content after cleaning"))
       )
@@ -174,6 +178,9 @@ class NormalizerServerSuite extends munit.FunSuite:
       val answers = Vector("um", "dois").map(text => running.client.send(free(text)))
       val texts = answers.map(answer => Await.result(answer, 20.seconds).blocks.head)
       assertEquals(texts.map(_.getParagraph.text), Vector("um", "dois"))
+
+  test("there is one cleaner for each CPU, but not more than 4"):
+    assertEquals(Seq(1, 2, 4, 5, 64).map(NormalizerServer.cleaners), Seq(1, 2, 4, 4, 4))
 
   test("many calls get their own answers"):
     withServer(html => CleanContent(Vector(Block.Paragraph(html)), Set.empty)): running =>

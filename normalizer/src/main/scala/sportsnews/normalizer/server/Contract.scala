@@ -25,6 +25,7 @@ object Contract:
     val code = error match
       case NormalizeError.EmptyTitle     => Status.INVALID_ARGUMENT
       case NormalizeError.TooLarge(_, _) => Status.INVALID_ARGUMENT
+      case NormalizeError.TooManyTags(_) => Status.INVALID_ARGUMENT
       case NormalizeError.NoContent      => Status.FAILED_PRECONDITION
     code.withDescription(error.message)
 

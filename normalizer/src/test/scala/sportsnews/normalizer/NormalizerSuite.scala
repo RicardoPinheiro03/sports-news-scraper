@@ -3,6 +3,14 @@ package sportsnews.normalizer
 import sportsnews.normalizer.Block.Paragraph
 import sportsnews.normalizer.NormalizeError.*
 
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.atomic.AtomicInteger
+import scala.concurrent.Await
+import scala.concurrent.ExecutionContext
+import scala.concurrent.Future
+import scala.concurrent.duration.*
+
 class NormalizerSuite extends munit.FunSuite:
   private val blocks = Vector(Paragraph("A equipa treinou de manhã."), Block.Subheading("Balanço"))
   private val limits = Limits(title = 20, content = 30)
@@ -80,8 +88,72 @@ class NormalizerSuite extends munit.FunSuite:
       Left(TooLarge("content", 30))
     )
 
-  test("the real limits are 1,000 and 1,000,000 characters"):
-    assertEquals(Limits(), Limits(title = 1_000, content = 1_000_000))
+  test("the real limits"):
+    val expected = Limits(
+      title = 1_000,
+      content = 1_000_000,
+      tags = 1_000,
+      manyTags = 500,
+      manyTagsAtOnce = 2
+    )
+    assertEquals(Limits(), expected)
+
+  test("content with the most tags is fine, one tag more is an error before any cleaning"):
+    var cleaned = 0
+    val counting = Normalizer(
+      fakeText,
+      (_, _) =>
+        cleaned += 1
+        CleanContent(blocks, Set.empty)
+      ,
+      Limits(tags = 4)
+    )
+    assertEquals(counting.normalize(article(content = Some("<p>ã</p>" * 2))), full)
+    assertEquals(cleaned, 1)
+    val tooMany = article(content = Some("<p>ã</p>" * 2 + "<br>"))
+    assertEquals(counting.normalize(tooMany), Left(TooManyTags(4)))
+    assertEquals(counting.normalize(tooMany.copy(isPremium = None)), Left(TooManyTags(4)))
+    assertEquals(cleaned, 1)
+
+  test("the tags of a premium article don't matter, because its content is never read"):
+    val careful = Normalizer(fakeText, (_, _) => fail("premium content was read"), Limits(tags = 1))
+    val premium = article(content = Some("<p>pago</p>"), isPremium = Some(true))
+    assertEquals(careful.normalize(premium), titleOnly)
+
+  test("articles with many tags wait for their turn, also after a failure"):
+    given ExecutionContext = ExecutionContext.global
+    val running = AtomicInteger()
+    val most = AtomicInteger()
+    val slow = Normalizer(
+      fakeText,
+      (_, html) =>
+        most.accumulateAndGet(running.incrementAndGet(), math.max(_, _))
+        Thread.sleep(50)
+        running.decrementAndGet()
+        if html.contains("erro") then throw IllegalStateException("made up")
+        CleanContent(blocks, Set.empty)
+      ,
+      Limits(manyTags = 1, manyTagsAtOnce = 1)
+    )
+    intercept[IllegalStateException](slow.normalize(article(content = Some("<p>erro</p>"))))
+    val answers = Future.sequence(Vector.fill(4)(Future(slow.normalize(article()))))
+    assertEquals(Await.result(answers, 10.seconds), Vector.fill(4)(full))
+    assertEquals(most.get, 1)
+
+  test("articles with few tags are cleaned at the same time"):
+    given ExecutionContext = ExecutionContext.global
+    // Each article waits here for the other one, so this works only in parallel.
+    val both = CyclicBarrier(2)
+    val parallel = Normalizer(
+      fakeText,
+      (_, _) =>
+        both.await(10, SECONDS)
+        CleanContent(blocks, Set.empty)
+      ,
+      Limits(manyTags = 2, manyTagsAtOnce = 1)
+    )
+    val answers = Future.sequence(Vector.fill(2)(Future(parallel.normalize(article()))))
+    assertEquals(Await.result(answers, 20.seconds), Vector.fill(2)(full))
 
   test("warnings of the title and of the content are both kept"):
     val lost = Set(Warning.LostCharacters)

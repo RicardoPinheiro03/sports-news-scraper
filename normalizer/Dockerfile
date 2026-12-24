@@ -24,8 +24,12 @@ RUN useradd --no-create-home --shell /usr/sbin/nologin --uid 10001 normalizer
 COPY --from=build /src/normalizer/target/universal/stage/lib /app/lib
 USER 10001
 EXPOSE 50051
+# Many threads would otherwise each keep some unused memory.
+ENV MALLOC_ARENA_MAX=2
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
     CMD ["java", "-Xmx64m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-cp", "/app/lib/*", "sportsnews.normalizer.server.Main", "health"]
 # No shell in between, so that Java itself gets SIGTERM and can finish its calls.
-# The heap follows the memory limit of the container. Without memory, Java ends and Docker restarts it.
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=60", "-XX:+ExitOnOutOfMemoryError", "-cp", "/app/lib/*", "sportsnews.normalizer.server.Main"]
+# The heap follows the memory limit of the container. The other half is for Java itself, the network
+# and the health check. With 60, Linux ended the app under heavy load.
+# Without memory, Java ends and Docker restarts it.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=50", "-XX:+ExitOnOutOfMemoryError", "-cp", "/app/lib/*", "sportsnews.normalizer.server.Main"]
