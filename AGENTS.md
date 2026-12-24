@@ -8,6 +8,7 @@ Rules for any AI agent that works in this repo.
 2. `ARCHITECTURE.md`: modules, data model, decisions.
 3. `docs/SOURCES.md`: which sites may be used, and how.
 4. `ROADMAP.md`: tasks, order, acceptance criteria.
+5. `SECURITY.md`: security rules for code, secrets and CI.
 
 If two files disagree, stop and ask the owner. Do not guess.
 
