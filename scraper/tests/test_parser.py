@@ -4,6 +4,7 @@ import pytest
 
 from sports_news.errors import LayoutError
 from sports_news.fetcher import Page
+from sports_news.layout import describe_links, describe_text
 from sports_news.models import Article
 from sports_news.parser import parse_article, parse_club_page
 from sports_news.sources import SOURCES
@@ -83,3 +84,13 @@ def test_article_with_changed_layout(name: str) -> None:
 def test_accents_in_an_old_encoding() -> None:
     body = '<meta property="og:title" content="Lesão na Águia">'.encode("iso-8859-1")
     assert article("abola", body, "iso-8859-1").title_raw == "Lesão na Águia"
+
+
+@ALL
+def test_layout_shows_the_structure_but_no_text(name: str) -> None:
+    source = SOURCES[name]
+    links = "\n".join(describe_links(source, page(name, fixture(name, "club"))))
+    assert "links used: main > div > h2 > a" in links
+    text = "\n".join(describe_text(source, page(name, fixture(name, "article"))))
+    assert "found by the rule: article" in text
+    assert "Benfica" not in links + text and "Luz" not in links + text

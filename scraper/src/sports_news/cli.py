@@ -8,11 +8,13 @@ from collections.abc import Sequence
 import httpx
 
 from sports_news.clock import SystemClock
-from sports_news.errors import ScraperError
+from sports_news.errors import FetchError, ScraperError
 from sports_news.fetcher import MIN_PAUSE, Fetcher
+from sports_news.layout import describe_links, describe_text
+from sports_news.parser import parse_club_page
 from sports_news.publisher import JsonLinesPublisher
 from sports_news.scraper import MIN_INTERVAL, Scraper
-from sports_news.sources import SOURCES, get_source
+from sports_news.sources import SOURCES, Source, club_page, get_source
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -21,7 +23,11 @@ def _parser() -> argparse.ArgumentParser:
         description="Read the news of one club from one newspaper website. "
         "Articles go to the output as JSON lines, and logs go to the error output.",
     )
-    parser.add_argument("command", choices=["check", "run"], help="check once, or run forever")
+    parser.add_argument(
+        "command",
+        choices=["check", "run", "layout"],
+        help="check once, run forever, or describe the pages",
+    )
     parser.add_argument("website", choices=sorted(SOURCES))
     parser.add_argument("--club", default="benfica", help="default: %(default)s")
     parser.add_argument(
@@ -39,6 +45,17 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _print_layout(source: Source, club: str, fetcher: Fetcher) -> None:
+    """Describe the club page and its first two articles."""
+    page = fetcher.get(club_page(source, club))
+    if page is None:
+        raise FetchError("the website answered 304 to a normal request")
+    print(page.url, *describe_links(source, page), sep="\n")
+    for url in list(parse_club_page(source, page))[:2]:
+        if article := fetcher.get(url):
+            print(url, *describe_text(source, article), sep="\n")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     logging.basicConfig(
@@ -49,10 +66,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         source = get_source(args.website)
         with httpx.Client() as client:
+            fetcher = Fetcher(source, client, clock, args.pause)
+            if args.command == "layout":
+                _print_layout(source, args.club, fetcher)
+                return 0
             scraper = Scraper(
                 source,
                 args.club,
-                Fetcher(source, client, clock, args.pause),
+                fetcher,
                 JsonLinesPublisher(sys.stdout),
                 clock,
                 args.interval,

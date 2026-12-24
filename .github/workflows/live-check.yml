@@ -1,9 +1,13 @@
 name: Live check
 
 # Sends real requests to the newspapers, so it never runs by itself. Start it by hand,
-# or add the label "live-check" to a pull request.
+# or add the label "live-check" or "live-layout" to a pull request.
 on:
   workflow_dispatch:
+    inputs:
+      command:
+        type: choice
+        options: [check, layout]
   pull_request:
     types: [labeled]
 
@@ -14,7 +18,7 @@ concurrency: live-check
 
 jobs:
   scrape:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'live-check'
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.label.name, 'live-')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -26,17 +30,22 @@ jobs:
         working-directory: scraper
     env:
       WEBSITE: ${{ matrix.website }}
+      LAYOUT: ${{ inputs.command == 'layout' || github.event.label.name == 'live-layout' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: pipx install uv
       - run: uv sync --locked --no-dev
+      - name: Describe the pages, without titles or text
+        if: env.LAYOUT == 'true'
+        run: uv run --no-dev sports-news layout "$WEBSITE"
       - name: Check the website once
+        if: env.LAYOUT != 'true'
         run: uv run --no-dev sports-news check "$WEBSITE" > "$RUNNER_TEMP/articles.jsonl"
       # This repo is public, and so are its logs. Never print or upload titles or article text.
       - name: Print the result
-        if: always()
+        if: always() && env.LAYOUT != 'true'
         run: |
           {
             echo "## $WEBSITE: $(wc -l < "$RUNNER_TEMP/articles.jsonl") articles"

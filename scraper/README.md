@@ -14,6 +14,7 @@ uv sync
 
 ```bash
 uv run sports-news check abola   # one check of the Benfica page
+uv run sports-news layout abola  # show where links and text are, to fix the XPath rules
 uv run sports-news run abola     # check again every 5 minutes, slower at night
 ```
 

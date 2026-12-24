@@ -26,7 +26,7 @@ _NOT_TEXT = (
 def parse_club_page(source: Source, page: Page) -> dict[str, str]:
     """The articles on a club page: clean address -> title in the list ("" when it has none)."""
     articles: dict[str, str] = {}
-    for link in _xpath(_tree(page), source.article_links):
+    for link in _xpath(read_tree(page), source.article_links):
         try:
             url = clean_url(urljoin(page.url, link.get("href", "")))
             parts = urlsplit(url)
@@ -46,8 +46,8 @@ def parse_club_page(source: Source, page: Page) -> dict[str, str]:
 
 def parse_article(source: Source, page: Page, url: str, club: str, seen_at: datetime) -> Article:
     """Read one article page. Only an article that says it is free keeps its text."""
-    tree = _tree(page)
-    data = _article_data(tree)
+    tree = read_tree(page)
+    data = article_data(tree)
     title = _text(data.get("headline")) or _meta(tree, "og:title")
     if not title:
         raise LayoutError(f"no title on {url}")
@@ -78,7 +78,7 @@ def parse_article(source: Source, page: Page, url: str, club: str, seen_at: date
         raise LayoutError(f"unexpected data on {url}: {error}") from error
 
 
-def _tree(page: Page) -> html.HtmlElement:
+def read_tree(page: Page) -> html.HtmlElement:
     parser = html.HTMLParser(encoding=page.charset, no_network=True)
     try:
         return html.document_fromstring(page.body, parser=parser)
@@ -91,7 +91,7 @@ def _xpath(tree: html.HtmlElement, path: str) -> list[Any]:
     return result if isinstance(result, list) else []
 
 
-def _article_data(tree: html.HtmlElement) -> dict[str, Any]:
+def article_data(tree: html.HtmlElement) -> dict[str, Any]:
     """The schema.org description of the article, which news websites write for search engines."""
     for text in _xpath(tree, "//script[@type='application/ld+json']/text()"):
         try:
