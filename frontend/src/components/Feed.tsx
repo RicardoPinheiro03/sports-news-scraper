@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SignInRequiredError, type Article, type Filter, type NewsApi } from '../api/types';
-import { formatTime, groupByDay } from '../dates';
+import { groupByDay } from '../dates';
 import { ArticleRow } from './ArticleRow';
 
 interface Props {
@@ -22,7 +22,11 @@ export function Feed({ api, clock, filter }: Props) {
   const [status, setStatus] = useState<Status>('loading');
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // Each new job starts one request, which continues after the given articles.
-  const [job, setJob] = useState<{ after: Loaded | null }>({ after: null });
+  const [job, setJob] = useState<{ after: Loaded | null; byButton: boolean }>({
+    after: null,
+    byButton: false,
+  });
+  const feed = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -47,17 +51,34 @@ export function Feed({ api, clock, filter }: Props) {
     return () => controller.abort();
   }, [api, clock, filter, job]);
 
+  // The pressed button is gone while the news load, so the focus would be lost.
+  useEffect(() => {
+    const root = feed.current;
+    if (!root || !job.byButton) return;
+    // Leave the focus alone when the user moved it somewhere else in the meantime.
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && !root.contains(focused)) return;
+
+    if (status === 'failed') {
+      root.querySelector<HTMLElement>(':scope > button')?.focus();
+    } else if (status === 'ready' && loaded) {
+      const old = new Set(job.after?.articles.map(({ id }) => id));
+      // The same order as on the page.
+      const shown = groupByDay(loaded.articles, loaded.at).flatMap((day) => day.articles);
+      const first = shown.findIndex(({ id }) => !old.has(id));
+      root.querySelectorAll('article')[first]?.querySelector<HTMLElement>('h3 a')?.focus();
+    }
+  }, [job, status, loaded]);
+
   function loadNext() {
     setStatus('loading');
-    setJob({ after: loaded });
+    setJob({ after: loaded, byButton: true });
   }
 
   const days = loaded ? groupByDay(loaded.articles, loaded.at) : [];
 
   return (
-    <div className="feed" aria-busy={status === 'loading'}>
-      {loaded && <p className="updated">Atualizado às {formatTime(loaded.at)}</p>}
-
+    <div className="feed" ref={feed} aria-busy={status === 'loading'}>
       {days.map((day) => (
         <section key={day.key} aria-label={day.label}>
           <h2>{day.label}</h2>

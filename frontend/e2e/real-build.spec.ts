@@ -61,3 +61,32 @@ test('shows an error when the API does not answer with news', async ({ page }) =
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
 });
+
+test('breaks a long newspaper or club name on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.route(API, (route) =>
+    route.fulfill({
+      json: {
+        articles: [
+          {
+            id: 1,
+            newspaper: 'Jornal'.repeat(20),
+            title: 'Golo',
+            url: 'https://www.record.pt/x',
+            isPremium: false,
+            publishedAt: null,
+            firstSeenAt: '2026-07-15T10:35:00Z',
+            clubs: ['clube'.repeat(20)],
+          },
+        ],
+        nextCursor: null,
+      },
+    }),
+  );
+  await page.goto('/');
+  await expect(page.getByRole('article')).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+});
