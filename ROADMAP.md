@@ -1,0 +1,75 @@
+# ROADMAP.md
+
+States: `[ ]` open, `[x]` done. Task rules are in `AGENTS.md`. The design is in `ARCHITECTURE.md`.
+
+## Milestone 1: collect the Benfica news
+
+### [ ] T01 Scraper project setup
+Depends on: none
+
+- `uv` project in `scraper/` with a `src` layout, Ruff, mypy and pytest.
+- `sports-news --help` works.
+- GitHub Actions runs all checks on each pull request, with read-only permissions.
+- `README.md` explains setup and use.
+
+### [ ] T02 Article message and link cleanup
+Depends on: T01
+
+- The article message has the fields that the data model needs, and its format is in `contracts/`.
+- Tests cover tracking parameters, fragments, host case and Lisbon time in summer and winter.
+
+### [ ] T03 Fetcher
+Depends on: T01
+
+- Follows the website rules in "Failure rules" and the request rules in `docs/SOURCES.md`.
+- Refuses a source that is not `approved`.
+- Tests use a fake transport and a fake clock. No real waiting.
+
+### [ ] T04 Website readers and the club map
+Depends on: T02
+
+- Each website has its XPath rules and its Benfica page in the club map.
+- Each reader has the three parser tests from `AGENTS.md`.
+- Premium articles have a title and no text.
+
+### [ ] T05 Check loop and RabbitMQ
+Depends on: T03, T04
+
+- One always-on container per website, with the two heartbeat settings.
+- A link is marked as seen only after RabbitMQ confirms the message.
+- One failed website does not stop the others.
+
+### [ ] T06 Source approval (owner only)
+Depends on: none
+
+- At least one source is `approved` in `docs/SOURCES.md`.
+
+### [ ] T07 First live check
+Depends on: T05, T06
+
+- One live check sends the Benfica news of an approved source to RabbitMQ.
+- A second check on unchanged content sends nothing.
+
+## Milestone 2: save and clean the news
+
+Middleware, PostgreSQL, article storage, normalizer and Redis. Tasks are written after milestone 1.
+
+## Milestone 3: read the news
+
+PWA backend, PWA frontend and Keycloak. Tasks are written after milestone 2.
+
+## Milestone 4: runs alone
+
+- Seven days run without manual repair.
+- Each failure in the "Failure rules" table has a test.
+- The system moves to a Kubernetes cluster.
+- Owner decision: where the cluster runs, and a monthly budget.
+
+## Later
+
+- More clubs and leagues.
+- A check interval under 5 minutes.
+- Observability: alerts, a status page, dashboards.
+- Android app.
+- Grouping of similar stories.
+- Search inside the article text.
