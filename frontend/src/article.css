@@ -1,0 +1,64 @@
+/* One article. The colours come from styles.css. */
+
+.full-article {
+  max-width: 65ch;
+  overflow-wrap: anywhere;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.full-article .details {
+  margin: 12px 0;
+}
+
+.full-article h1 {
+  text-wrap: pretty;
+}
+
+/* The heading gets the focus from the app, so that a screen reader starts there. */
+.full-article h1:focus {
+  outline: none;
+}
+
+.content {
+  margin: 24px 0 32px;
+  font-size: 1.0625rem;
+  line-height: 1.65;
+}
+
+.content > * + * {
+  margin-top: 1em;
+}
+
+.content h2 {
+  margin-top: 1.6em;
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+.content blockquote {
+  margin-inline: 0;
+  padding-left: 16px;
+  border-left: 4px solid var(--yellow);
+  font-style: italic;
+}
+
+.content ol {
+  padding-left: 2em;
+}
+
+.content ul {
+  padding-left: 1.25em;
+  list-style: disc;
+}
+
+.full-article > .button {
+  margin-top: 8px;
+}
