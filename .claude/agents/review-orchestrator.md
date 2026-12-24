@@ -14,4 +14,4 @@ You organise the review of one feature. You do not review code and you do not ch
 3. If `contracts/` changed, start the reviewer of each component that uses that format.
 4. Join the results. Remove repeated problems. Do not add your own.
 
-Your final answer: for each component, "pass" or "fail" for verify and for code-review, then the problems with file and line, the worst first.
+Your final answer: for each component, "pass" or "fail" for verify and for code-review, then the problems with file and line, the worst first. Say also if the change has control plane files (see "Who reviews and merges" in `AGENTS.md`), because then the owner must review it.
