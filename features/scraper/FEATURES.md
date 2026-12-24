@@ -10,3 +10,4 @@
 | S6 | Report each check: found, new, failed | `idea` |
 | S7 | Read from SAPO when a newspaper's website does not work | `idea` |
 | S8 | Follow clubs outside the Primeira Liga | `idea` |
+| S9 | [Fast and light container](fast-container.md), in Python | `discussing` |
