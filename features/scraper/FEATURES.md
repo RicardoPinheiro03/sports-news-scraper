@@ -1,0 +1,12 @@
+# Scraper features
+
+| ID | Feature | State |
+|---|---|---|
+| S1 | Read the Benfica news of A Bola and Record | `idea` |
+| S2 | [Club map and tags](club-map.md): know which club pages to visit | `discussing` |
+| S3 | Check each website every 5 minutes, and less often at night | `idea` |
+| S4 | Slow down or stop when a website refuses requests | `idea` |
+| S5 | Send each new article to RabbitMQ without losing any | `idea` |
+| S6 | Report each check: found, new, failed | `idea` |
+| S7 | Read from SAPO when a newspaper's website does not work | `idea` |
+| S8 | Follow more clubs and leagues | `idea` |
