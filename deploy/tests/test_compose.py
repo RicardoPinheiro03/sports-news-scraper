@@ -133,6 +133,13 @@ def test_missing_secret_stops_the_start_with_a_message(tmp_path: Path, name: str
     assert "new-env.sh" in done.stderr or name.startswith("RABBITMQ_")
 
 
+def test_guide_deletes_the_scrapers_of_both_kinds_of_news() -> None:
+    commands = re.findall(
+        r"docker compose .*down --volumes", (ROOT / "README.md").read_text("utf-8")
+    )
+    assert commands == ['docker compose --profile "*" down --volumes']
+
+
 def test_demo_clubs_are_real_clubs() -> None:
     demo = tomllib.loads((ROOT / "demo/config/clubs.toml").read_text("utf-8"))
     real = tomllib.loads((ROOT.parent / "scraper/config/clubs.toml").read_text("utf-8"))

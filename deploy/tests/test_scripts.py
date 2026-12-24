@@ -51,7 +51,10 @@ def test_new_env_never_replaces_a_file(folder: Path) -> None:
     assert (folder / ".env").read_text("utf-8") == "OLD=1\n"
 
 
-@pytest.mark.parametrize("args", [[], ["ana", "rui"], ["Ana"], ['a"b'], ["-x"], ["a b"], [""]])
+@pytest.mark.parametrize(
+    "args",
+    [[], ["ana", "rui"], ["Ana"], ['a"b'], ["-x"], ["a b"], [""], ["a"], ["a" * 31], ["ana\nrui"]],
+)
 def test_add_user_refuses_a_bad_name(args: list[str]) -> None:
     done = _run(ROOT / "add-user.sh", *args)
     assert done.returncode == 2

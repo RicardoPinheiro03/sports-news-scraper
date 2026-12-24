@@ -4,7 +4,12 @@
 set -eu
 cd "$(dirname "$0")"
 
-if [ $# -ne 1 ] || ! printf '%s' "$1" | grep -Eqx '[a-z0-9][a-z0-9._-]{1,30}'; then
+LC_ALL=C
+name=${1:-}
+case "$name" in
+    "" | ? | [!a-z0-9]* | *[!a-z0-9._-]*) name= ;;
+esac
+if [ $# -ne 1 ] || [ -z "$name" ] || [ ${#name} -gt 30 ]; then
     echo "usage: ./add-user.sh <username>, with small letters, numbers and . _ -" >&2
     exit 2
 fi

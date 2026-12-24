@@ -160,6 +160,9 @@ services:
     image: redis:8-alpine
     # Only a copy of the newest news. The middleware fills it again after a loss.
     command: ["redis-server", "--save", "", "--appendonly", "no"]
+    # Nothing is saved here. Without this line, each start leaves an empty volume behind.
+    tmpfs:
+      - /data
     mem_limit: 256m
     healthcheck: &redis-health
       test: ["CMD", "redis-cli", "ping"]

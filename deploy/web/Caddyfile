@@ -22,7 +22,8 @@
 		}
 		# The names of these files change with their content.
 		handle /assets/* {
-			header Cache-Control "public, max-age=31536000, immutable"
+			@exists file
+			header @exists Cache-Control "public, max-age=31536000, immutable"
 			file_server
 		}
 		# An address such as /artigo/42 is a page of the app, not a file.

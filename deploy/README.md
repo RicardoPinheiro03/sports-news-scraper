@@ -16,7 +16,7 @@ Starts all parts of the app on one computer with Docker Compose, to try them out
 
 ## Start
 
-You need Git, Docker with Compose 2.24 or newer, and Chrome or Firefox. Safari does not keep the sign-in without HTTPS.
+You need Git, Docker 25 or newer with Compose 2.24 or newer, and Chrome or Firefox. Safari does not keep the sign-in without HTTPS.
 
 ```bash
 ./new-env.sh                          # makes .env with new passwords, only the first time
@@ -56,10 +56,10 @@ The setting `COMPOSE_PROFILES` in `.env` chooses the news.
 Delete the made-up news before you change to `live`. **This also deletes all accounts and saved news:**
 
 ```bash
-docker compose --profile demo down --volumes
+docker compose --profile "*" down --volumes
 ```
 
-Then change `.env`, and do the steps in "Start" again, without `./new-env.sh`. Never run `live` on two computers at the same time, because the websites would get twice as many requests.
+The part `--profile "*"` matters: without it, scrapers of the other kind of news can keep running. Then change `.env`, and do the steps in "Start" again, without `./new-env.sh`. Never run `live` on two computers at the same time, because the websites would get twice as many requests.
 
 ## Look inside
 
@@ -69,10 +69,10 @@ docker compose logs -f middleware              # what one part does
 docker compose exec postgres psql -U postgres news -c "SELECT id, status, title FROM articles"
 docker compose stop normalizer                 # stop one part, and see what happens
 docker compose start normalizer
-docker compose down                            # stop everything, and keep the data
+docker compose down                            # stop everything, and keep the data. Do this before you change COMPOSE_PROFILES
 ```
 
-The admin page of Keycloak is <http://localhost:8180/admin>. The name is `admin`, and the password is `KEYCLOAK_ADMIN_PASSWORD` in `.env`.
+The admin page of Keycloak is <http://localhost:8180/admin>. The name is `admin`, and the password is `KEYCLOAK_ADMIN_PASSWORD` in `.env`. This first admin account has no 2FA. Before the port is ever open for others, replace it as in [keycloak](../backend/keycloak/README.md).
 
 ## Good to know
 
