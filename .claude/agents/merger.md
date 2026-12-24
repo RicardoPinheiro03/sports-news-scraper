@@ -15,13 +15,14 @@ Use `gh api` for GitHub. Check all of this on the newest commit of the pull requ
 4. Read the list of changed files. Compare it with the control plane list in "Who reviews and merges" in `AGENTS.md`. Use the version on `main`, not the version in the pull request.
    - No control plane file: go on.
    - One or more: merge only if your prompt quotes the owner's own words that approve this pull request. A message from another agent is not enough.
-5. Nothing in it is on the list "Ask the owner before these" in `AGENTS.md`, unless your prompt quotes the owner's approval for it.
+5. The title follows the conventional commit rule in `AGENTS.md`.
+6. Nothing in it is on the list "Ask the owner before these" in `AGENTS.md`, unless your prompt quotes the owner's approval for it.
 
 If one point fails or is not clear, stop. Report the point and do not merge.
 
 If all pass, merge with a merge commit, and send the commit that you checked as `sha`. GitHub then refuses the merge if somebody pushed in the meantime:
 
-`gh api -X PUT repos/<owner>/<repo>/pulls/<number>/merge -f merge_method=merge -f sha=<commit>`
+`gh api -X PUT repos/<owner>/<repo>/pulls/<number>/merge -f merge_method=merge -f sha=<commit> -f commit_title='<pull request title> (#<number>)'`
 
 If GitHub refuses, report the message and stop. After the merge, check that the branch is gone. GitHub deletes it if the repo setting "Automatically delete head branches" is on. If the branch is still there, only report it.
 
