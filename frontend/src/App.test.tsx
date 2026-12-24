@@ -356,6 +356,199 @@ describe('account', () => {
   });
 });
 
+describe('news of the user', () => {
+  const ANA = { name: 'Ana' };
+  const signInText = () => screen.findByText(/carrega em Entrar/);
+  const signInLink = () => within(screen.getByRole('banner')).queryByRole('link');
+  const signOutButton = () => screen.findByRole('button', { name: 'Sair' });
+
+  const fakeMe = () => vi.fn<SessionApi['getMe']>().mockResolvedValue(ANA);
+
+  function showUser(api: NewsApi, session: Partial<SessionApi> = {}) {
+    const openPage = vi.fn<(address: string) => void>();
+    render(
+      <App
+        api={api}
+        clock={clock}
+        signInUrl="/sign-in"
+        session={{ getMe: fakeMe(), signOut: async () => null, ...session }}
+        openPage={openPage}
+        demo={false}
+      />,
+    );
+    return openPage;
+  }
+
+  /** The browser shows an old copy of the page. */
+  const comeBack = async () =>
+    act(
+      async () =>
+        void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })),
+    );
+
+  it('shows "Entrar" when the session ends while the app is open', async () => {
+    const listArticles = fakeList()
+      .mockResolvedValueOnce(page([article({ title: 'Primeira' })], 'next'))
+      .mockRejectedValue(new SignInRequiredError());
+    showUser(fakeApi({ listArticles }));
+    await signOutButton();
+    await userEvent.click(await screen.findByRole('button', { name: 'Mostrar mais' }));
+    expect(await signInText()).toBeVisible();
+    expect(signInLink()).toHaveAccessibleName('Entrar');
+    expect(screen.queryByText('Ana')).toBeNull();
+    // The reader keeps what was already there, and nothing asks again and again.
+    expect(screen.getByText('Primeira')).toBeVisible();
+    expect(listArticles).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows "Entrar" when an article gets a 401', async () => {
+    const getArticle = fakeGet().mockRejectedValue(new SignInRequiredError());
+    showUser(
+      fakeApi({ listArticles: fakeList().mockResolvedValue(page([article()])), getArticle }),
+    );
+    await signOutButton();
+    await userEvent.click(await screen.findByRole('link', { name: 'Título de teste' }));
+    expect(await signInText()).toBeVisible();
+    expect(signInLink()).toHaveAccessibleName('Entrar');
+  });
+
+  it('keeps the name after another error of the news', async () => {
+    showUser(fakeApi({ listArticles: fakeList().mockRejectedValue(new NewsApiError('broken')) }));
+    await signOutButton();
+    expect(await screen.findByText(/Não foi possível carregar/)).toBeVisible();
+    expect(screen.getByText('Ana')).toBeVisible();
+  });
+
+  it('believes a 401 of the news more than a failure of the account', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    const getMe = async () => new Promise<null>((_resolve, reject) => (fail = reject));
+    showUser(fakeApi({ listArticles: fakeList().mockRejectedValue(new SignInRequiredError()) }), {
+      getMe,
+    });
+    await signInText();
+    await act(async () => fail(new NewsApiError('broken')));
+    expect(signInLink()).toHaveAccessibleName('Entrar');
+  });
+
+  it.each([
+    ['works', 'https://id.example/out'],
+    ['ends with a 401', null],
+  ])('removes the news when the sign-out %s', async (_name, answer) => {
+    window.history.replaceState(null, '', '/?liga=liga-europa');
+    const listArticles = fakeList().mockResolvedValue(page([article()]));
+    const openPage = showUser(fakeApi({ listArticles }), { signOut: async () => answer });
+    await screen.findByRole('article');
+    await userEvent.click(await signOutButton());
+    expect(await signInText()).toBeVisible();
+    expect(screen.queryByRole('article')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Liga Europa');
+    expect(listArticles).toHaveBeenCalledOnce();
+    expect(openPage).toHaveBeenCalledTimes(answer === null ? 0 : 1);
+
+    // The menu must not bring the news back.
+    await userEvent.click(screen.getByRole('link', { name: 'Benfica' }));
+    expect(await signInText()).toBeVisible();
+    expect(listArticles).toHaveBeenCalledOnce();
+  });
+
+  it('removes an open article after the sign-out', async () => {
+    window.history.replaceState(null, '', '/artigo/7');
+    const text: FullArticle = {
+      ...article({ title: 'Só para a Ana' }),
+      content: [{ type: 'paragraph', text: 'O texto da notícia.' }],
+    };
+    showUser(fakeApi({ getArticle: fakeGet().mockResolvedValue(text) }));
+    await screen.findByText('O texto da notícia.');
+    await userEvent.click(await signOutButton());
+    expect(await signInText()).toBeVisible();
+    expect(screen.queryByText('O texto da notícia.')).toBeNull();
+    expect(document.title).not.toContain('Só para a Ana');
+  });
+
+  it('keeps the news when the sign-out fails', async () => {
+    showUser(fakeApi({ listArticles: fakeList().mockResolvedValue(page([article()])) }), {
+      signOut: async () => Promise.reject(new NewsApiError('broken')),
+    });
+    await screen.findByRole('article');
+    await userEvent.click(await signOutButton());
+    await screen.findByText(/Não foi possível sair/);
+    expect(screen.getByRole('article')).toBeVisible();
+  });
+
+  it('loads the news again when an old copy of the page comes back after a sign-in', async () => {
+    window.history.replaceState(null, '', '/?liga=liga-europa');
+    const refuse = async () => Promise.reject(new SignInRequiredError());
+    const listArticles = fakeList()
+      .mockRejectedValueOnce(new SignInRequiredError())
+      .mockResolvedValue(page([article({ title: 'Notícia nova' })]));
+    const listLeagues = vi
+      .fn<NewsApi['listLeagues']>(async () => [{ id: 'liga-europa', name: 'Liga Europa' }])
+      .mockImplementationOnce(refuse);
+    showUser(fakeApi({ listArticles, listLeagues }), {
+      getMe: fakeMe().mockResolvedValueOnce(null),
+    });
+    await signInText();
+    await comeBack();
+    expect(await screen.findByText('Notícia nova')).toBeVisible();
+    expect(screen.getByText('Ana')).toBeVisible();
+    // It waits for the leagues, and does not ask for all news first.
+    expect(listArticles.mock.calls.map(([filter]) => filter)).toEqual([
+      { kind: 'all' },
+      { kind: 'league', id: 'liga-europa' },
+    ]);
+  });
+
+  it('loads the news again after a sign-out and a new sign-in', async () => {
+    const listArticles = fakeList().mockResolvedValue(page([article()]));
+    showUser(fakeApi({ listArticles }), { signOut: async () => 'https://id.example/out' });
+    await screen.findByRole('article');
+    await userEvent.click(await signOutButton());
+    await signInText();
+    await comeBack();
+    expect(await screen.findByRole('article')).toBeVisible();
+    expect(listArticles).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['another user', { name: 'Rui' }, 2],
+    ['the same user', ANA, 1],
+  ])('comes back with %s', async (_name, user, requests) => {
+    const listArticles = fakeList().mockResolvedValue(page([article()]));
+    showUser(fakeApi({ listArticles }), {
+      getMe: vi.fn<SessionApi['getMe']>().mockResolvedValue(user).mockResolvedValueOnce(ANA),
+    });
+    await signOutButton();
+    await screen.findByRole('article');
+    await comeBack();
+    expect(await screen.findByText(user.name)).toBeVisible();
+    await screen.findByRole('article');
+    expect(listArticles).toHaveBeenCalledTimes(requests);
+  });
+
+  it('removes the news when an old copy comes back and nobody is signed in', async () => {
+    const listArticles = fakeList().mockResolvedValue(page([article()]));
+    showUser(fakeApi({ listArticles }), {
+      getMe: vi.fn<SessionApi['getMe']>().mockResolvedValue(null).mockResolvedValueOnce(ANA),
+    });
+    await signOutButton();
+    await screen.findByRole('article');
+    await comeBack();
+    expect(await signInText()).toBeVisible();
+    expect(screen.queryByRole('article')).toBeNull();
+  });
+
+  it('loads the news again when the first copy never knew its user', async () => {
+    const listArticles = fakeList().mockResolvedValue(page([article()]));
+    showUser(fakeApi({ listArticles }), {
+      getMe: fakeMe().mockRejectedValueOnce(new NewsApiError('broken')),
+    });
+    await screen.findByRole('button', { name: /Tentar de novo/ });
+    await comeBack();
+    await signOutButton();
+    await waitFor(() => expect(listArticles).toHaveBeenCalledTimes(2));
+  });
+});
+
 describe('article address', () => {
   const full: FullArticle = {
     ...article({ id: 7, title: 'Uma notícia livre', clubs: ['porto'] }),

@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SessionApi } from './api/session';
 import {
   NewsApiError,
   SignInRequiredError,
@@ -32,7 +33,7 @@ const twoPages = () =>
     cursor === null ? page([1, 2], 'next') : page([3]),
   );
 
-function show(listArticles: NewsApi['listArticles']) {
+function show(listArticles: NewsApi['listArticles'], session: SessionApi | null = null) {
   const getArticle = async (id: number) => full(id);
   render(
     <StrictMode>
@@ -40,7 +41,7 @@ function show(listArticles: NewsApi['listArticles']) {
         api={fakeApi({ listArticles, getArticle })}
         clock={clock}
         signInUrl="/sign-in"
-        session={null}
+        session={session}
         openPage={() => undefined}
         demo={false}
       />
@@ -169,4 +170,15 @@ it('leaves the focus in the menu on the way back', async () => {
   await goBack['the back button of the browser']();
   await link('Notícia 2');
   expect(menuLink).toHaveFocus();
+});
+
+it('does not find the kept news after a sign-out', async () => {
+  const list = twoPages();
+  show(list, { getMe: async () => ({ name: 'Ana' }), signOut: async () => null });
+  await openArticle(1);
+  await userEvent.click(await screen.findByRole('button', { name: 'Sair' }));
+  await screen.findByRole('link', { name: 'Entrar' });
+  await goBack['the back button of the browser']();
+  expect(await screen.findByText(/Para ver as notícias/)).toBeVisible();
+  expect(rows()).toBe(0);
 });

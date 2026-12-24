@@ -114,6 +114,18 @@ describe('parseFullArticle', () => {
     expect(parseFullArticle({ ...free, isPremium: true }).content).toEqual(content);
   });
 
+  it.each([true, false, null])('accepts an empty text (isPremium %s)', (isPremium) => {
+    expect(parseFullArticle({ ...free, isPremium, content: [] }).content).toEqual([]);
+  });
+
+  it('leaves out an empty list', () => {
+    const empty = { type: 'list', ordered: true, items: [] };
+    expect(parseFullArticle({ ...free, content: [empty, ...content, empty] }).content).toEqual(
+      content,
+    );
+    expect(parseFullArticle({ ...free, content: [empty] }).content).toEqual([]);
+  });
+
   it.each<[string, unknown]>([
     ['null', null],
     ['a wrong article field', { ...free, title: 5 }],
@@ -124,8 +136,6 @@ describe('parseFullArticle', () => {
     ],
     ['a wrong text on an article for the newspaper', { ...RAW, content: '<p>x</p>' }],
     ['no text on a free article', { ...free, content: null }],
-    ['an empty text on a free article', { ...free, content: [] }],
-    ['an empty text when we do not know', { ...free, isPremium: null, content: [] }],
     ['text as one string', { ...free, content: '<p>x</p>' }],
     ...Object.entries({
       'a part that is not an object': 'x',
@@ -133,7 +143,8 @@ describe('parseFullArticle', () => {
       'a paragraph without text': { type: 'paragraph' },
       'an empty quote': { type: 'quote', text: ' ' },
       'a list without items': { type: 'list', ordered: true },
-      'an empty list part': { type: 'list', ordered: true, items: [] },
+      'an empty list that does not say if it has an order': { type: 'list', items: [] },
+      'a list with one text as its items': { type: 'list', ordered: true, items: 'a' },
       'a list with a number': { type: 'list', ordered: true, items: ['a', 2] },
       'a list that does not say if it has an order': { type: 'list', items: ['a'] },
       'a list with a wrong order': { type: 'list', ordered: 'yes', items: ['a'] },

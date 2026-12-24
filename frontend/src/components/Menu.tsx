@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent } from 'react';
+import { useEffect, useRef, type FocusEvent, type MouseEvent } from 'react';
 import type { Filter, Named } from '../api/types';
 import { ALL, CLUBS, filterName, filterToHref } from '../filters';
 
@@ -7,6 +7,25 @@ interface Props {
   leagues: Named[] | null;
   selected: Filter;
   onSelect: (filter: Filter) => void;
+}
+
+/**
+ * On a phone the rows scroll sideways, so an entry can be out of view.
+ * Only its own row moves: `scrollIntoView` could also move the page.
+ */
+function showInRow(link: Element) {
+  const row = link.closest('ul');
+  if (!row) return;
+  const entry = link.getBoundingClientRect();
+  const view = row.getBoundingClientRect();
+  const gutter = parseFloat(getComputedStyle(row).paddingLeft) || 0;
+  if (entry.left < view.left + gutter) row.scrollLeft -= view.left + gutter - entry.left;
+  else if (entry.right > view.right - gutter) row.scrollLeft += entry.right - view.right + gutter;
+}
+
+/** A row that moves under a pressed mouse button would lose the click, so only for the keyboard. */
+function showFocused({ currentTarget }: FocusEvent) {
+  if (currentTarget.matches(':focus-visible')) showInRow(currentTarget);
 }
 
 export function Menu({ leagues, selected, onSelect }: Props) {
@@ -22,17 +41,9 @@ export function Menu({ leagues, selected, onSelect }: Props) {
   const shown = groups.some(({ filters }) => filters.some((f) => filterToHref(f) === current));
   const menu = useRef<HTMLElement>(null);
 
-  // On a phone the rows scroll sideways, so the selected entry can be out of view.
-  // Only its own row moves: `scrollIntoView` could also move the page.
   useEffect(() => {
     const link = menu.current?.querySelector('[aria-current]');
-    const row = link?.closest('ul');
-    if (!link || !row) return;
-    const entry = link.getBoundingClientRect();
-    const view = row.getBoundingClientRect();
-    const gutter = parseFloat(getComputedStyle(row).paddingLeft) || 0;
-    if (entry.left < view.left + gutter) row.scrollLeft -= view.left + gutter - entry.left;
-    else if (entry.right > view.right - gutter) row.scrollLeft += entry.right - view.right + gutter;
+    if (link) showInRow(link);
   }, [current, shown]);
 
   function open(event: MouseEvent, filter: Filter) {
@@ -55,6 +66,7 @@ export function Menu({ leagues, selected, onSelect }: Props) {
                   <a
                     href={href}
                     aria-current={href === current ? 'page' : undefined}
+                    onFocus={showFocused}
                     onClick={(event) => open(event, filter)}
                   >
                     {filter.kind === 'club' && <span className="dot" data-club={filter.id} />}

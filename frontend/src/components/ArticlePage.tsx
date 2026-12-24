@@ -136,9 +136,9 @@ function Text({ article, heading }: TextProps) {
       <h1 ref={heading} tabIndex={-1}>
         {article.title}
       </h1>
-      {content === null ? (
+      {!content?.length ? (
         <p className="message">
-          {article.isPremium
+          {article.isPremium && content === null
             ? 'Esta notícia é só para assinantes do jornal. Para a ler, abre o site do jornal.'
             : 'Não temos o texto desta notícia. Para a ler, abre o site do jornal.'}
         </p>

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useAccount } from './account';
 import type { SessionApi } from './api/session';
 import type { Filter, NewsApi } from './api/types';
 import { APP_NAME } from './appName';
@@ -47,10 +48,13 @@ const signInFailed = () =>
     ? 'Não foi possível entrar. Tenta de novo.'
     : null;
 
-export function App({ api, clock, signInUrl, session, openPage, demo }: Props) {
+export function App({ api: newsApi, clock, signInUrl, session, openPage, demo }: Props) {
   const [view, setView] = useState(viewFromAddress);
   const [notice, setNotice] = useState(signInFailed);
-  const [memory] = useState(createFeedMemory);
+  const account = useAccount({ newsApi, session, openPage, onNotice: setNotice });
+  const { api, visit } = account;
+  // `api` is a new object for a new user, so the kept news of the last user are gone too.
+  const memory = useMemo(() => api && createFeedMemory(), [api]);
   const { leagues, clubs } = useLists(api);
   // Null while a league in the address waits for the list of leagues.
   const known = knownFilter(view.filter, leagues);
@@ -105,12 +109,7 @@ export function App({ api, clock, signInUrl, session, openPage, demo }: Props) {
       <header>
         <div className="bar">
           <p className="brand">{APP_NAME}</p>
-          <Account
-            signInUrl={signInUrl}
-            session={session}
-            openPage={openPage}
-            onNotice={setNotice}
-          />
+          <Account signInUrl={signInUrl} account={account} onNotice={setNotice} />
         </div>
         <div role="status">{notice !== null && <p className="notice">{notice}</p>}</div>
       </header>
@@ -119,7 +118,8 @@ export function App({ api, clock, signInUrl, session, openPage, demo }: Props) {
       )}
       <div className="page">
         <Menu leagues={leagues} selected={filter} onSelect={select} />
-        <main>
+        {/* The news of one user never stay on the page for the next. */}
+        <main key={visit}>
           <ClubsContext value={clubs}>
             {view.page === 'article' ? (
               <ArticlePage

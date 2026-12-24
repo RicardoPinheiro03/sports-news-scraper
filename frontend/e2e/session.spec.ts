@@ -104,6 +104,35 @@ test('shows a failed sign-in once, and keeps the filter', async ({ page }) => {
   await expect(notice(page)).toBeEmpty();
 });
 
+test('shows "Entrar" when the session ends while the app is open', async ({ page }) => {
+  await fakeBackend(page, 'Ana');
+  await page.goto('/');
+  await expect(signOutButton(page)).toBeVisible();
+  await page.route('**/api/v1/articles*', (route) => route.fulfill({ status: 401 }));
+  await page.getByRole('link', { name: 'Benfica' }).click();
+  await expect(page.getByText('carrega em Entrar')).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Entrar' })).toBeVisible();
+  await expect(signOutButton(page)).toHaveCount(0);
+});
+
+test('asks again who is signed in after a failure, also on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await fakeBackend(page, 'Ana');
+  let broken = true;
+  await page.route('**/api/v1/me', (route) =>
+    route.fulfill(broken ? { status: 503 } : { json: { name: 'Ana' } }),
+  );
+  await page.goto('/');
+  const retry = page.getByRole('banner').getByRole('button', { name: 'Tentar de novo' });
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('link', { name: 'Entrar' })).toHaveCount(0);
+  expect((await page.getByRole('banner').boundingBox())?.height).toBe(64);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  broken = false;
+  await retry.click();
+  await expect(signOutButton(page)).toBeVisible();
+});
+
 for (const width of [320, 390, 768, 1440]) {
   test(`shortens a long name on a screen that is ${width}px wide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });

@@ -162,6 +162,7 @@ header .notice {
 
 .menu li {
   flex: none;
+  max-width: 100%;
 }
 
 .menu a {
@@ -174,6 +175,7 @@ header .notice {
   border-radius: 6px;
   font-size: 0.9375rem;
   font-weight: 550;
+  overflow-wrap: anywhere;
   text-decoration: none;
 }
 
@@ -219,6 +221,7 @@ h1 {
   font-weight: 800;
   line-height: 1.1;
   letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
 }
 
 .feed section {
