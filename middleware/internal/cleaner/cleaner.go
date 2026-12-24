@@ -56,6 +56,9 @@ type Options struct {
 	MaxAttempts int           // 5
 	Lease       time.Duration // 60s. After this time, another worker can take the job
 	Poll        time.Duration // 5s
+	// IsMissing says that a raw text is missing or broken, so a new try will not help. For
+	// any other error, the article storage counts as away. Nil means never missing.
+	IsMissing func(error) bool
 }
 
 // Cleaner runs the workers.
@@ -85,6 +88,9 @@ func New(jobs Jobs, texts Texts, n Normalizer, p Publisher, opts Options, log *s
 	}
 	if opts.Poll <= 0 {
 		opts.Poll = 5 * time.Second
+	}
+	if opts.IsMissing == nil {
+		opts.IsMissing = func(error) bool { return false }
 	}
 	return &Cleaner{
 		jobs: jobs, texts: texts, normalizer: n, publisher: p, opts: opts, log: log,
@@ -126,11 +132,12 @@ func (c *Cleaner) Run(ctx context.Context) error {
 	return nil
 }
 
-// work is one worker. It takes jobs until ctx ends, and runs each one with jobCtx.
+// work is one worker. It takes jobs until ctx ends. A claim uses jobCtx too: when a stop cuts
+// a claim that the database has already saved, that job waits for the end of its lease.
 func (c *Cleaner) work(ctx, jobCtx context.Context) {
 	backoff := time.Second
 	for ctx.Err() == nil {
-		job, err := c.jobs.ClaimJob(ctx, c.opts.Lease)
+		job, err := c.jobs.ClaimJob(jobCtx, c.opts.Lease)
 		switch {
 		case err != nil:
 			if ctx.Err() != nil {
@@ -236,6 +243,10 @@ func (c *Cleaner) clean(ctx context.Context, job news.Job) (f *failure) {
 	var content *string
 	if job.RawTextKey != nil {
 		text, err := c.texts.GetRaw(leaseCtx, *job.RawTextKey)
+		if err != nil && c.opts.IsMissing(err) {
+			c.log.Error("the raw text can't be read", "id", job.ArticleID, "website", job.Website, "error", err)
+			return &failure{permanent, "raw text is missing"}
+		}
 		if err != nil {
 			return c.ours(ctx, job, "article storage: raw text not read", err)
 		}

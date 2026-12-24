@@ -36,6 +36,10 @@ const (
 // ErrNotFound means that the storage has no object with this key.
 var ErrNotFound = errors.New("the text is not in the storage")
 
+// ErrCorrupt means that the object is there, but it is not a text that this package saved. A
+// new try will not help.
+var ErrCorrupt = errors.New("the text in the storage is broken")
+
 var keyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*/(raw|clean)/([0-9a-f]{64})$`)
 
 // Config is the address of the storage and the sign-in for it.
@@ -105,7 +109,7 @@ func (s *Store) GetClean(ctx context.Context, key string) ([]news.Block, error) 
 	}
 	blocks, err := unmarshalClean(data)
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", key, err)
+		return nil, fmt.Errorf("read %s: %w: %w", key, ErrCorrupt, err)
 	}
 	return blocks, nil
 }
@@ -150,10 +154,10 @@ func (s *Store) get(ctx context.Context, k, kind string) ([]byte, error) {
 		return nil, fmt.Errorf("read %s: %w", k, err)
 	}
 	if len(data) > maxObjectSize {
-		return nil, fmt.Errorf("read %s: more than %d bytes", k, maxObjectSize)
+		return nil, fmt.Errorf("read %s: %w: more than %d bytes", k, ErrCorrupt, maxObjectSize)
 	}
 	if !strings.HasSuffix(key("", kind, data), parts[2]) {
-		return nil, fmt.Errorf("read %s: the text does not have the hash of its key", k)
+		return nil, fmt.Errorf("read %s: %w: it does not have the hash of its key", k, ErrCorrupt)
 	}
 	return data, nil
 }

@@ -340,7 +340,7 @@ One repository, with one folder per app. A folder is created when its first task
 
 ## Data model
 
-All tables are in PostgreSQL. The article text is in the article storage.
+All tables are in PostgreSQL. The article text is in the article storage. The exact tables, the JSON formats and the Redis keys are in `contracts/storage/`.
 
 ```text
  clubs ----< article_clubs >---- articles ----< article_links

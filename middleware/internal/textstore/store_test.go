@@ -137,7 +137,7 @@ func TestMissingText(t *testing.T) {
 func TestMissingBucketIsNotAMissingText(t *testing.T) {
 	cfg := testConfig()
 	cfg.Bucket = "other"
-	if _, err := open(t, cfg).GetRaw(t.Context(), RawKey("abola", "x")); err == nil || errors.Is(err, ErrNotFound) {
+	if _, err := open(t, cfg).GetRaw(t.Context(), RawKey("abola", "x")); err == nil || errors.Is(err, ErrNotFound) || errors.Is(err, ErrCorrupt) {
 		t.Errorf("got %v", err)
 	}
 }
@@ -151,19 +151,28 @@ func TestWrongHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.GetRaw(t.Context(), key); err == nil || got != "" {
+	if got, err := s.GetRaw(t.Context(), key); !errors.Is(err, ErrCorrupt) || errors.Is(err, ErrNotFound) || got != "" {
 		t.Errorf("got %q, %v", got, err)
 	}
 }
 
 func TestCleanObjectWithAnotherFormat(t *testing.T) {
 	s := open(t, testConfig())
-	k, err := s.put(t.Context(), folder(t, s), cleanKind, "application/json", []byte(`{"version":2,"blocks":[]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.GetClean(t.Context(), k); err == nil {
-		t.Error("want an error")
+	website := folder(t, s)
+	for name, data := range map[string]string{
+		"not JSON":        `{"version":1,`,
+		"another version": `{"version":2,"blocks":[]}`,
+		"unknown block":   `{"version":1,"blocks":[{"type":"video"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			k, err := s.put(t.Context(), website, cleanKind, "application/json", []byte(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.GetClean(t.Context(), k); !errors.Is(err, ErrCorrupt) {
+				t.Errorf("got %v", err)
+			}
+		})
 	}
 }
 
@@ -207,7 +216,7 @@ func TestTooLargeObject(t *testing.T) {
 	s := fake(t, requestTimeout, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(make([]byte, maxObjectSize+1))
 	})
-	if _, err := s.GetRaw(t.Context(), RawKey("abola", "x")); err == nil || !strings.Contains(err.Error(), "more than") {
+	if _, err := s.GetRaw(t.Context(), RawKey("abola", "x")); !errors.Is(err, ErrCorrupt) || !strings.Contains(err.Error(), "more than") {
 		t.Errorf("got %v", err)
 	}
 }
@@ -240,7 +249,7 @@ func TestServerErrorThenSuccess(t *testing.T) {
 
 func TestASlowStorageHitsTheTimeLimit(t *testing.T) {
 	s := fake(t, 20*time.Millisecond, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
-	if _, err := s.GetRaw(t.Context(), RawKey("abola", "x")); err == nil || errors.Is(err, ErrNotFound) {
+	if _, err := s.GetRaw(t.Context(), RawKey("abola", "x")); err == nil || errors.Is(err, ErrNotFound) || errors.Is(err, ErrCorrupt) {
 		t.Errorf("got %v", err)
 	}
 }

@@ -52,7 +52,15 @@ Depends on: T05, T06
 
 ## Milestone 2: save and clean the news
 
-Middleware, PostgreSQL, article storage, normalizer and Redis. Tasks are written after milestone 1.
+Middleware, PostgreSQL, article storage, normalizer and Redis. The other tasks are written after milestone 1.
+
+### [x] T20 Middleware, first version
+Depends on: the message format of T02
+
+- Reads the articles and the check reports from RabbitMQ. An unreadable message goes to the queue `failed`.
+- Saves each article once, also when it arrives twice, on two club pages or from SAPO.
+- Calls the normalizer, tries again after an error, and fills Redis.
+- Each row of "Our own parts" in the failure rules that touches the middleware has a test.
 
 ## Milestone 3: read the news
 

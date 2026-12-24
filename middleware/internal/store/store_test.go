@@ -13,7 +13,7 @@ import (
 
 func TestOpenRefusesABadURLWithoutShowingIt(t *testing.T) {
 	for _, u := range []string{"postgres://user:hidden@host:port/db", "postgres://user:hidden@host/db?sslmode=wrong", "user:hidden"} {
-		_, err := Open(t.Context(), u)
+		_, err := Open(t.Context(), u, 10)
 		if err == nil {
 			t.Fatalf("no error for a bad URL")
 		}
@@ -86,5 +86,18 @@ func TestNormalizeTitle(t *testing.T) {
 		"":                                  "",
 	} {
 		equal(t, in, normalizeTitle(in), want)
+	}
+}
+
+func TestNumberOfConnections(t *testing.T) {
+	for u, want := range map[string]int32{
+		"postgres://user@localhost/db":                  7,
+		"postgres://user@localhost/db?pool_max_conns=3": 3,
+		"host=localhost user=user pool_max_conns=3":     3,
+	} {
+		s, err := Open(t.Context(), u, 7)
+		must(t, err)
+		equal(t, u, s.pool.Config().MaxConns, want)
+		s.Close()
 	}
 }

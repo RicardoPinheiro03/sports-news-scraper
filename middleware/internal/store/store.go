@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -28,12 +29,16 @@ type Store struct {
 }
 
 // Open prepares the connections, but does not connect yet. So a stopped database is not an
-// error here, only a bad URL.
-func Open(ctx context.Context, databaseURL string) (*Store, error) {
+// error here, only a bad URL. maxConns is the largest number of connections, but a value for
+// pool_max_conns in the URL wins.
+func Open(ctx context.Context, databaseURL string, maxConns int) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		// The cause can contain the URL with its password, so it is left out.
 		return nil, errors.New("the database URL is not valid")
+	}
+	if !strings.Contains(databaseURL, "pool_max_conns") {
+		cfg.MaxConns = int32(maxConns)
 	}
 	if cfg.ConnConfig.ConnectTimeout == 0 {
 		cfg.ConnConfig.ConnectTimeout = connectTimeout

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -45,6 +46,7 @@ type world struct {
 
 	claimErr, getErr, putErr, completeErr, saveErr error
 	stale                                          bool
+	claimDelay                                     time.Duration
 	normalize                                      func(ctx context.Context, content *string) (normalizer.Result, error)
 	log                                            bytes.Buffer
 }
@@ -73,6 +75,20 @@ func (w *world) set(f func()) {
 }
 
 func (w *world) ClaimJob(ctx context.Context, lease time.Duration) (*news.Job, error) {
+	job, err := w.claim(lease)
+	if w.claimDelay > 0 { // the database has saved it, but the answer is still on its way
+		select {
+		case <-ctx.Done():
+		case <-time.After(w.claimDelay):
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return job, err
+}
+
+func (w *world) claim(lease time.Duration) (*news.Job, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.claims++
@@ -83,10 +99,10 @@ func (w *world) ClaimJob(ctx context.Context, lease time.Duration) (*news.Job, e
 		if !r.done && !r.next.After(time.Now()) {
 			r.next = time.Now().Add(lease)
 			job := r.job
-			return &job, ctx.Err()
+			return &job, nil
 		}
 	}
-	return nil, ctx.Err()
+	return nil, nil
 }
 
 func (w *world) find(job news.Job) *row {
@@ -276,6 +292,40 @@ func TestPermanentFailures(t *testing.T) {
 				}
 				if log := w.log.String(); !strings.Contains(log, "level=ERROR") || !strings.Contains(log, "id=1 website=abola") {
 					t.Errorf("log = %s", log)
+				}
+			})
+		})
+	}
+}
+
+func TestMissingRawText(t *testing.T) {
+	errMissing := errors.New("missing")
+	isMissing := func(err error) bool { return errors.Is(err, errMissing) }
+	for name, tt := range map[string]struct {
+		err       error
+		isMissing func(error) bool
+		failed    bool
+	}{
+		"missing":      {fmt.Errorf("read: %w", errMissing), isMissing, true},
+		"storage away": {errors.New("away"), isMissing, false},
+		"no IsMissing": {errMissing, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(freeJob(1))
+				w.getErr = tt.err
+				_, stop := w.start(cleaner.Options{IsMissing: tt.isMissing})
+				time.Sleep(time.Second)
+				stop()
+				r := w.rows[0]
+				if tt.failed && (!r.done || r.reason != "raw text is missing" || len(w.retries) != 0) {
+					t.Errorf("row = %+v, retries = %v", r, w.retries)
+				}
+				if !tt.failed && (r.done || len(w.retries) != 1 || w.retries[0].count) {
+					t.Errorf("row = %+v, retries = %v", r, w.retries)
+				}
+				if len(w.completed) != 0 {
+					t.Errorf("completed = %v", w.completed)
 				}
 			})
 		})
@@ -525,4 +575,31 @@ func TestStop(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestStopDuringAClaim(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(freeJob(1))
+		w.claimDelay = time.Second
+		_, stop := w.start(cleaner.Options{Workers: 1})
+		time.Sleep(500 * time.Millisecond)
+		stop()
+		if !w.rows[0].done {
+			t.Error("the claimed job waits for the end of its lease")
+		}
+	})
+}
+
+func TestStopDuringAClaimHasALimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld()
+		w.claimDelay = time.Hour
+		_, stop := w.start(cleaner.Options{})
+		time.Sleep(time.Second)
+		start := time.Now()
+		stop()
+		if took := time.Since(start); took != 15*time.Second {
+			t.Errorf("the stop took %s", took)
+		}
+	})
 }

@@ -60,7 +60,7 @@ func newDatabase(t *testing.T) string {
 
 func open(t *testing.T, databaseURL string) *Store {
 	t.Helper()
-	s, err := Open(t.Context(), databaseURL)
+	s, err := Open(t.Context(), databaseURL, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
