@@ -24,6 +24,13 @@ If two files disagree, stop and ask the owner. Do not guess.
 
 Do not do work outside the task. Write extra ideas in the "Later" section of `ROADMAP.md`.
 
+## Which model to use
+
+- **Opus**: planning, architecture, and large work. Large means a new module, a change to more than three files, or a change to the data model or security.
+- **Sonnet**: smaller work, such as a small fix, a test, a docs edit, or a change to one to three files with a clear plan.
+- If a small task becomes large, stop and plan it with Opus.
+- If you run on the wrong model for the task, tell the owner before you start. Do not start agents on a different model without the owner's approval.
+
 ## Commands
 
 These work after task T01 is done.
