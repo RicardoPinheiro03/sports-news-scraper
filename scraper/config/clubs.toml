@@ -1,0 +1,43 @@
+# The club map: for each website, the club and the address of its news page.
+# The name of the club becomes the tag of the article. Use the same name on every website.
+# The scraper reads this file again at each check, so a change needs no restart.
+
+[abola]
+academico-de-viseu = "https://www.abola.pt/futebol/academico-de-viseu-2693"
+alverca = "https://www.abola.pt/futebol/alverca-452"
+arouca = "https://www.abola.pt/futebol/arouca-465"
+benfica = "https://www.abola.pt/futebol/benfica-450"
+braga = "https://www.abola.pt/futebol/sc-braga-457"
+casa-pia = "https://www.abola.pt/futebol/casa-pia-4772"
+estoril = "https://www.abola.pt/futebol/estoril-461"
+estrela-da-amadora = "https://www.abola.pt/futebol/estrela-da-amadora-21677"
+famalicao = "https://www.abola.pt/futebol/famalicao-2614"
+gil-vicente = "https://www.abola.pt/futebol/gil-vicente-447"
+maritimo = "https://www.abola.pt/futebol/maritimo-454"
+moreirense = "https://www.abola.pt/futebol/moreirense-462"
+nacional = "https://www.abola.pt/futebol/nacional-463"
+porto = "https://www.abola.pt/futebol/fc-porto-451"
+rio-ave = "https://www.abola.pt/futebol/rio-ave-442"
+santa-clara = "https://www.abola.pt/futebol/santa-clara-440"
+sporting = "https://www.abola.pt/futebol/sporting-448"
+vitoria-de-guimaraes = "https://www.abola.pt/futebol/vitoria-de-guimaraes-443"
+
+[record]
+academico-de-viseu = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/ac--viseu"
+alverca = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/alverca"
+arouca = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/arouca"
+benfica = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/benfica"
+braga = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/sp--braga"
+casa-pia = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/casa-pia"
+estoril = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/estoril"
+estrela-da-amadora = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/e--amadora"
+famalicao = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/famalicao"
+gil-vicente = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/gil-vicente"
+maritimo = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/maritimo"
+moreirense = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/moreirense"
+nacional = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/nacional"
+porto = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/fc-porto"
+rio-ave = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/rio-ave"
+santa-clara = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/santa-clara"
+sporting = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/sporting"
+vitoria-de-guimaraes = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/v--guimaraes"

@@ -11,7 +11,7 @@ You build one piece of the scraper. Follow the code, test and hard limit rules i
 - Read only what your piece needs. Do not read the other components.
 - Send messages only to agents whose name starts with `scraper-`, or to an orchestrator.
 - If you need a change outside `scraper/`, stop and report it in your final answer.
-- Write tests with the code. Never send a request to a live website.
+- Write tests for all code that you add or change, as the test rules say. Never send a request to a live website.
 - Before you finish, run all scraper checks from `AGENTS.md`. All must pass.
 
 Your final answer is short: the changed files, the check results, and what is still open.

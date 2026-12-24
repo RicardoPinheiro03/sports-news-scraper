@@ -1,0 +1,54 @@
+name: Live check
+
+# Sends real requests to the newspapers, so it never runs by itself. Start it by hand,
+# or add the label "live-pages" or "live-layout" to a pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        type: choice
+        options: [pages, layout]
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  scrape:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.event.label.name == 'live-pages'
+      || github.event.label.name == 'live-layout'
+    concurrency: live-check-${{ matrix.website }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        website: [abola, record]
+    defaults:
+      run:
+        working-directory: scraper
+    env:
+      WEBSITE: ${{ matrix.website }}
+      LAYOUT: ${{ inputs.command == 'layout' || github.event.label.name == 'live-layout' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: pipx install uv==0.11.32
+      - run: uv sync --locked --no-dev
+      # This repo is public, and so are its logs. Both commands print no titles and no article text.
+      - name: Describe the pages
+        if: env.LAYOUT == 'true'
+        run: |
+          uv run --no-dev sports-news layout "$WEBSITE"
+          sleep 5
+          uv run --no-dev sports-news layout "$WEBSITE" --club porto
+          sleep 5
+          uv run --no-dev sports-news layout "$WEBSITE" --club arouca
+      - name: Count the articles on each club page
+        if: env.LAYOUT != 'true'
+        shell: bash # Without this, a problem on a page is hidden by "tee".
+        run: uv run --no-dev sports-news pages "$WEBSITE" | tee -a "$GITHUB_STEP_SUMMARY"
