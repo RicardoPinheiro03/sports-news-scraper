@@ -192,6 +192,11 @@ What it cleans:
 
 Serves as a cache. Users should access Redis in order to not fustigate the database.
 
+- Only the middleware writes to Redis. It saves the text and the row first, then updates Redis.
+- Redis holds the newest articles for each club, with their clean text.
+- After each update, the middleware sends a "new article" message through Redis. The PWA backend uses it to show news without a refresh.
+- If Redis loses its data, the middleware fills it again from PostgreSQL and the article storage. While Redis is empty, the PWA backend reads from them directly.
+
 #### Database
 
 Should be a intersection between the middleware and the PWA. Should hold the data about everything news articles, either raw or cleaned. PostgreSQL.
@@ -226,6 +231,56 @@ The article text is kept in an S3-like storage (object storage), not in PostgreS
 ### PWA
 
 Backend and frontend. Should use the "good" database or Redis, in case of not forcing the user to request constantly to the database.
+
+#### PWA drawings
+
+First plan, as Ricardo described it:
+
+```text
+ [ Redis ]    [ PostgreSQL ]
+     |              |
+     +------+-------+
+            v
+     +-------------+
+     | PWA backend |
+     +-------------+
+            |
+            v
+     +--------------+
+     | PWA frontend |
+     +--------------+
+```
+
+Refined version, proposed by Claude and still under discussion:
+
+```text
+ [ Redis ]          [ PostgreSQL ] ---> [ article ]
+  newest news,       older news,        [ storage ]
+  "new article"      title search        older text
+     |                    |                  |
+     | first              | if not in Redis  |
+     +----------+---------+------------------+
+                v
+     +----------------------+
+     | PWA backend          |
+     | read only, private   |
+     +----------------------+
+         |              |
+         | news list,   | "new article"
+         | article      | live message
+         v              v
+     +----------------------+
+     | PWA frontend         |
+     | phone and computer   |
+     +----------------------+
+         |              |
+         v              v
+     free article:   premium article:
+     read in app     open newspaper site
+```
+
+- The frontend talks only to the backend, never to Redis, PostgreSQL or the article storage.
+- The backend only reads. It never changes the news.
 
 ## From the first draft, to review
 
