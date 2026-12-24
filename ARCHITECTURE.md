@@ -47,8 +47,11 @@ First plan, as Ricardo described it:
 Refined version, proposed by Claude and still under discussion:
 
 ```text
- settings: website, addresses, XPath rules,
-           request pause, check interval, tags
+ settings: website, XPath rules,       club map:
+           request pause,              club -> page address
+           check interval                    |
+                |                            |
+                +----------------------------+
                 |
                 v
  +------------------------------+
@@ -56,14 +59,21 @@ Refined version, proposed by Claude and still under discussion:
  |  one container per website   |
  |                              |
  |  1. check robots.txt         |     +-----------+
- |  2. fetch sitemap or section |---->| newspaper |
+ |  2. fetch each club page     |---->| newspaper |
  |  3. read it with XPath       |     +-----------+
- |  4. validate and add tags    |
+ |  4. validate, tag = club     |
  +------------------------------+
                 |
                 v  one message per article
           [ RabbitMQ ] ----> middleware
 ```
+
+#### Tags and the club map
+
+- A tag is a club. It comes from the page where the scraper found the article, not from words in the title.
+- The club map lists, for each website, the club and the address of its news page. The scraper visits only these pages.
+- An article on two club pages, such as a derby, is one article with two tags.
+- A page in the map must always have news. If the scraper finds none, it reports an error, because the address or the layout has changed.
 
 #### Rate Limits
 In order to resolve the **rate-limiting**: a proxy can be added between each scraper instance, avoiding the rate-limit issue.
