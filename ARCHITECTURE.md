@@ -323,7 +323,7 @@ Keycloak manages the accounts, the sign-in and the 2FA. Our own apps never see o
 - The PWA sends the user to the Keycloak page to sign in. The backend finishes the sign-in and gives the browser a cookie. The token stays in the backend.
 - The Android app uses the same Keycloak and the same accounts, and sends a token to the API.
 - Keycloak keeps its data in its own database, on the same PostgreSQL server. The middleware can't read it.
-- Open: who can create an account.
+- Only the owner adds accounts, in Keycloak. There is no sign-up page, and an unknown Google account can't get in.
 
 ## Data model
 
@@ -375,18 +375,39 @@ When a newspaper changes an article, we keep only the newest version:
 
 Clean address: lowercase host, no fragment, no tracking parameters (`utm_*`, `fbclid`, `gclid`).
 
+## Failure rules
+
+Proposed by Claude and still under discussion. The main idea: one broken part must not lose news or stop the other parts.
+
+**Scraper and website**
+
+- Wait at most 10 seconds for an answer.
+- Try again at most 3 times after a timeout or a server error (5xx), and wait longer each time.
+- "Too many requests" (429): wait as long as the website asks (`Retry-After`), then check less often.
+- Blocked (401, 403 or a CAPTCHA): stop this scraper and report it. Do not try to get around it.
+- `robots.txt` can't be read: skip this check and try again at the next one.
+- A page has no news, or a free article has no text: report an error. The layout has probably changed.
+
+**Our own parts**
+
+| What stops | What happens | What the user sees |
+|---|---|---|
+| One scraper | Docker restarts it. The others continue | Older news from that website, with "last updated at" |
+| RabbitMQ | Scrapers wait and send again later. Its messages are saved on disk | No new news for some time |
+| Middleware | Messages wait in RabbitMQ | No new news for some time |
+| Normalizer | News stays "not cleaned". The middleware tries again later | New news appears late |
+| Article storage or PostgreSQL | The middleware does not confirm the message, so it stays in RabbitMQ | Recent news from Redis. Older news shows an error |
+| Redis | The PWA backend reads from PostgreSQL and the article storage. The middleware fills Redis again | A slower app, without live news |
+| Keycloak | Users who are signed in continue until their session ends | Nobody new can sign in |
+
+- A message that can't be read goes to the "failed" queue, so it does not block the others.
+- News that can't be cleaned after 5 tries gets the status `failed` and is reported.
+- The same message can arrive twice. The duplicate check makes this safe.
+- PostgreSQL and the article storage need backups. Redis does not.
+
 ## From the first draft, to review
 
 These parts describe the first design (command line and SQLite). They are not updated to the new design yet.
-
-### Failure rules
-
-- Timeout: 10 seconds.
-- Retry at most 3 times on timeouts, 429 and 5xx, with exponential backoff. Obey `Retry-After`.
-- On 401, 403 or a CAPTCHA: stop this source. Do not retry.
-- If robots.txt cannot be read: skip this source.
-- One failed source does not stop the others.
-- Exit code 0 when all sources pass, 1 when any source fails.
 
 ### Decisions
 
