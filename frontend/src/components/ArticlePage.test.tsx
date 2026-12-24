@@ -8,7 +8,8 @@ import {
   type FullArticle,
   type NewsApi,
 } from '../api/types';
-import { article } from '../test/articles';
+import { ClubsContext } from '../lists';
+import { article, fakeApi } from '../test/articles';
 import { ArticlePage } from './ArticlePage';
 
 const SCRIPT = '<img src=x onerror="alert(1)">';
@@ -20,7 +21,7 @@ function full(changes: Partial<FullArticle> = {}): FullArticle {
       { type: 'paragraph', text: `Um parágrafo ${SCRIPT}` },
       { type: 'subheading', text: 'Um subtítulo' },
       { type: 'quote', text: 'Uma citação' },
-      { type: 'list', items: ['um', 'um'] },
+      { type: 'list', ordered: false, items: ['um', 'um'] },
     ],
     ...changes,
   };
@@ -28,7 +29,7 @@ function full(changes: Partial<FullArticle> = {}): FullArticle {
 
 function show(getArticle: NewsApi['getArticle'], id: number | null = 1) {
   const onBack = vi.fn();
-  const api: NewsApi = { getArticle, listArticles: vi.fn() };
+  const api = fakeApi({ getArticle });
   const view = render(<ArticlePage api={api} id={id} backHref="/?clube=porto" onBack={onBack} />);
   return { onBack, ...view };
 }
@@ -69,14 +70,53 @@ describe('ArticlePage', () => {
   });
 
   it('never shows the text of a premium article', async () => {
-    show(fakeGet().mockResolvedValue(full({ isPremium: true })));
+    show(fakeGet().mockResolvedValue(full({ isPremium: true, opensIn: 'newspaper' })));
     expect(await screen.findByText(/só para assinantes do jornal/)).toBeVisible();
     expect(screen.queryByText('Uma citação')).toBeNull();
     expect(original()).toHaveAttribute('href', 'https://www.record.pt/teste');
   });
 
+  it('never shows a text that only the newspaper has, also for a free article', async () => {
+    show(fakeGet().mockResolvedValue(full({ isPremium: false, opensIn: 'newspaper' })));
+    expect(await screen.findByText(/Não temos o texto desta notícia/)).toBeVisible();
+    expect(screen.queryByText('Uma citação')).toBeNull();
+    expect(screen.queryByText('Só para assinantes')).toBeNull();
+  });
+
+  it('shows the text when it opens in the app, with the label of a premium article', async () => {
+    show(fakeGet().mockResolvedValue(full({ isPremium: true, opensIn: 'app' })));
+    expect(await screen.findByText('Uma citação')).toBeVisible();
+    expect(screen.getByText('Só para assinantes')).toBeVisible();
+  });
+
+  it('shows a numbered list only when the list has an order', async () => {
+    const content: FullArticle['content'] = [
+      { type: 'list', ordered: true, items: ['primeiro'] },
+      { type: 'list', ordered: false, items: ['solto'] },
+    ];
+    show(fakeGet().mockResolvedValue(full({ content })));
+    expect((await screen.findByText('primeiro')).parentElement?.tagName).toBe('OL');
+    expect(screen.getByText('solto').parentElement?.tagName).toBe('UL');
+  });
+
+  it('shows the name of a club that is not in the menu', async () => {
+    render(
+      <ClubsContext value={[{ id: 'braga', name: 'Braga' }]}>
+        <ArticlePage
+          api={fakeApi({ getArticle: fakeGet().mockResolvedValue(full({ clubs: ['braga'] })) })}
+          id={1}
+          backHref="/"
+          onBack={vi.fn()}
+        />
+      </ClubsContext>,
+    );
+    expect(await screen.findByText('Braga')).toBeVisible();
+  });
+
   it('says when there is no text and we do not know why', async () => {
-    show(fakeGet().mockResolvedValue(full({ isPremium: null, content: null })));
+    show(
+      fakeGet().mockResolvedValue(full({ isPremium: null, opensIn: 'newspaper', content: null })),
+    );
     expect(await screen.findByText(/Não temos o texto desta notícia/)).toBeVisible();
     expect(original()).toBeVisible();
   });

@@ -8,8 +8,8 @@ import {
 } from '../api/types';
 import { APP_NAME } from '../appName';
 import { articleTime, formatDateTime } from '../dates';
-import { clubName } from '../filters';
 import { safeArticleUrl } from '../links';
+import { useClubName } from '../lists';
 import { openInApp } from '../navigation';
 
 interface Props {
@@ -116,8 +116,9 @@ interface TextProps {
 function Text({ article, heading }: TextProps) {
   const url = safeArticleUrl(article.url);
   const time = articleTime(article);
-  // We never show the text of a premium article, even if it arrives.
-  const content = article.isPremium === true ? null : article.content;
+  const clubName = useClubName();
+  // Never show a text that only the newspaper may show, even if it arrives.
+  const content = article.opensIn === 'newspaper' ? null : article.content;
 
   return (
     <>
@@ -168,13 +169,15 @@ function Part({ part }: { part: ContentPart }) {
       return <h2>{part.text}</h2>;
     case 'quote':
       return <blockquote>{part.text}</blockquote>;
-    case 'list':
+    case 'list': {
+      const List = part.ordered ? 'ol' : 'ul';
       return (
-        <ul>
+        <List>
           {part.items.map((item, index) => (
             <li key={index}>{item}</li>
           ))}
-        </ul>
+        </List>
       );
+    }
   }
 }

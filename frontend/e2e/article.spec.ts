@@ -31,6 +31,14 @@ test('loads an article again from its address', async ({ page }) => {
   await expect(page.getByText('Este é um texto de demonstração.')).toBeVisible();
 });
 
+test('shows numbers only on a list with an order', async ({ page }) => {
+  await page.goto('/artigo/1');
+  const style = (name: string) =>
+    page.getByText(name).evaluate((item) => getComputedStyle(item).listStyleType);
+  expect(await style('Primeiro passo de exemplo')).toBe('decimal');
+  expect(await style('Primeiro ponto de exemplo')).toBe('disc');
+});
+
 test('sends a premium article to the newspaper', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('link', { name: PREMIUM })).toHaveAttribute(

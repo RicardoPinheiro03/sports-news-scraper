@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Named } from '../api/types';
 import { ALL } from '../filters';
+import { LEAGUES } from '../test/articles';
 import { Menu } from './Menu';
 
 afterEach(() => vi.restoreAllMocks());
@@ -19,7 +21,7 @@ describe('menu', () => {
     'leaves a click with %s to the browser',
     (key) => {
       const onSelect = vi.fn();
-      render(<Menu selected={ALL} onSelect={onSelect} />);
+      render(<Menu leagues={LEAGUES} selected={ALL} onSelect={onSelect} />);
       const link = screen.getByRole('link', { name: 'Benfica' });
       // False would mean that the click was cancelled.
       expect(fireEvent.click(link, { [key]: true })).toBe(true);
@@ -29,14 +31,60 @@ describe('menu', () => {
 
   it('scrolls the row to a selected entry that is out of view', () => {
     placeEntries(500);
-    render(<Menu selected={{ kind: 'league', id: 'liga-europa' }} onSelect={vi.fn()} />);
+    render(
+      <Menu
+        leagues={LEAGUES}
+        selected={{ kind: 'league', id: 'liga-europa' }}
+        onSelect={vi.fn()}
+      />,
+    );
     // 300px to the edge, and the 40px of padding that jsdom gives a list.
     expect(row()?.scrollLeft).toBe(340);
   });
 
   it('leaves the row when the selected entry is in view', () => {
     placeEntries(100);
-    render(<Menu selected={{ kind: 'league', id: 'liga-europa' }} onSelect={vi.fn()} />);
+    render(
+      <Menu
+        leagues={LEAGUES}
+        selected={{ kind: 'league', id: 'liga-europa' }}
+        onSelect={vi.fn()}
+      />,
+    );
     expect(row()?.scrollLeft).toBe(0);
+  });
+
+  it('scrolls to the selected league also when the leagues arrive later', () => {
+    placeEntries(500);
+    const menu = (leagues: Named[] | null) => (
+      <Menu leagues={leagues} selected={{ kind: 'league', id: 'liga-europa' }} onSelect={vi.fn()} />
+    );
+    const { rerender } = render(menu(null));
+    rerender(menu(LEAGUES));
+    expect(row()?.scrollLeft).toBe(340);
+  });
+
+  it('does not move the clubs again when the leagues arrive', () => {
+    placeEntries(500);
+    const menu = (leagues: Named[] | null) => (
+      <Menu leagues={leagues} selected={{ kind: 'club', id: 'sporting' }} onSelect={vi.fn()} />
+    );
+    const { rerender } = render(menu(null));
+    const clubs = screen.getByRole('link', { name: 'Sporting' }).closest('ul');
+    if (!clubs) throw new Error('The menu has no row of clubs');
+    expect(clubs.scrollLeft).toBe(340);
+    // The user scrolls back.
+    clubs.scrollLeft = 0;
+    rerender(menu(LEAGUES));
+    expect(clubs.scrollLeft).toBe(0);
+  });
+
+  it.each([
+    ['loading', null],
+    ['empty', []],
+  ])('has only the clubs while the list of leagues is %s', (_name, leagues) => {
+    render(<Menu leagues={leagues} selected={ALL} onSelect={vi.fn()} />);
+    expect(screen.getAllByRole('link')).toHaveLength(4);
+    expect(screen.queryByRole('region', { name: 'Competições' })).toBeNull();
   });
 });

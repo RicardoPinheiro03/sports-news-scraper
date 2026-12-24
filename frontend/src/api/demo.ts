@@ -1,4 +1,10 @@
-import { ArticleNotFoundError, type Article, type ContentPart, type NewsApi } from './types';
+import {
+  ArticleNotFoundError,
+  type Article,
+  type ContentPart,
+  type Named,
+  type NewsApi,
+} from './types';
 
 const PAGE_SIZE = 10;
 const MINUTE = 60_000;
@@ -8,6 +14,35 @@ const HOME_PAGES = {
   Record: 'https://www.record.pt/',
   'O Jogo': 'https://www.ojogo.pt/',
 };
+
+const DEMO_LEAGUES: Named[] = [
+  { id: 'primeira-liga', name: 'Primeira Liga' },
+  { id: 'segunda-liga', name: 'Segunda Liga' },
+  { id: 'taca-de-portugal', name: 'Taça de Portugal' },
+  { id: 'liga-dos-campeoes', name: 'Liga dos Campeões' },
+  { id: 'liga-europa', name: 'Liga Europa' },
+];
+
+const DEMO_CLUBS: Named[] = [
+  { id: 'academico-de-viseu', name: 'Académico de Viseu' },
+  { id: 'alverca', name: 'Alverca' },
+  { id: 'arouca', name: 'Arouca' },
+  { id: 'benfica', name: 'Benfica' },
+  { id: 'braga', name: 'Braga' },
+  { id: 'casa-pia', name: 'Casa Pia' },
+  { id: 'estoril', name: 'Estoril' },
+  { id: 'estrela-da-amadora', name: 'Estrela da Amadora' },
+  { id: 'famalicao', name: 'Famalicão' },
+  { id: 'porto', name: 'FC Porto' },
+  { id: 'gil-vicente', name: 'Gil Vicente' },
+  { id: 'maritimo', name: 'Marítimo' },
+  { id: 'moreirense', name: 'Moreirense' },
+  { id: 'nacional', name: 'Nacional' },
+  { id: 'rio-ave', name: 'Rio Ave' },
+  { id: 'santa-clara', name: 'Santa Clara' },
+  { id: 'sporting', name: 'Sporting' },
+  { id: 'vitoria-de-guimaraes', name: 'Vitória de Guimarães' },
+];
 
 interface DemoArticle {
   newspaper: keyof typeof HOME_PAGES;
@@ -87,9 +122,9 @@ const DEMO_ARTICLES: DemoArticle[] = [
   },
   {
     newspaper: 'A Bola',
-    title: 'Primeira Liga: os horários da próxima jornada, jogo a jogo',
+    title: 'Primeira Liga: Braga já conhece o horário da próxima jornada',
     minutesAgo: 700,
-    clubs: [],
+    clubs: ['braga'],
     leagues: ['primeira-liga'],
   },
   {
@@ -153,7 +188,12 @@ const DEMO_CONTENT: ContentPart[] = [
     text: 'Também podem ser mais longos, para se ver como o texto se ajusta a um ecrã de telemóvel ou de computador. A largura da linha é limitada, para a leitura ser confortável, e as cores acompanham o modo claro ou escuro do aparelho.',
   },
   { type: 'quote', text: 'Esta citação é um exemplo e não foi dita por ninguém.' },
-  { type: 'list', items: ['Primeiro ponto de exemplo', 'Segundo ponto de exemplo'] },
+  {
+    type: 'list',
+    ordered: false,
+    items: ['Primeiro ponto de exemplo', 'Segundo ponto de exemplo'],
+  },
+  { type: 'list', ordered: true, items: ['Primeiro passo de exemplo', 'Segundo passo de exemplo'] },
   { type: 'paragraph', text: 'Fim do texto de demonstração.' },
 ];
 
@@ -169,6 +209,7 @@ export function createDemoNewsApi(clock: () => Date): NewsApi {
       title: article.title,
       url: HOME_PAGES[article.newspaper],
       isPremium: article.isPremium ?? false,
+      opensIn: article.isPremium ? 'newspaper' : 'app',
       publishedAt: time,
       firstSeenAt: time,
       clubs: article.clubs,
@@ -176,11 +217,13 @@ export function createDemoNewsApi(clock: () => Date): NewsApi {
   }
 
   return {
+    listLeagues: async () => DEMO_LEAGUES,
+    listClubs: async () => DEMO_CLUBS,
     async getArticle(id) {
       const found = DEMO_ARTICLES[id - 1];
       if (!found) throw new ArticleNotFoundError();
       const article = toArticle(found, id);
-      return { ...article, content: article.isPremium ? null : DEMO_CONTENT };
+      return { ...article, content: article.opensIn === 'newspaper' ? null : DEMO_CONTENT };
     },
     async listArticles(filter, cursor) {
       const offset = Number(cursor ?? 0);

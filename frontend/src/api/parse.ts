@@ -4,6 +4,7 @@ import {
   type ArticlePage,
   type ContentPart,
   type FullArticle,
+  type Named,
 } from './types';
 
 type Fields = Record<string, unknown>;
@@ -38,13 +39,14 @@ function list(value: unknown, field: string): unknown[] {
 
 function parseArticle(value: unknown): Article {
   const raw = object(value, 'article');
-  const { id, isPremium } = raw;
+  const { id, isPremium, opensIn } = raw;
   return {
     id: typeof id === 'number' ? id : fail('id'),
     newspaper: text(raw.newspaper, 'newspaper'),
     title: text(raw.title, 'title'),
     url: text(raw.url, 'url'),
     isPremium: typeof isPremium === 'boolean' || isPremium === null ? isPremium : fail('isPremium'),
+    opensIn: opensIn === 'app' || opensIn === 'newspaper' ? opensIn : fail('opensIn'),
     publishedAt: raw.publishedAt === null ? null : date(raw.publishedAt, 'publishedAt'),
     firstSeenAt: date(raw.firstSeenAt, 'firstSeenAt'),
     clubs: list(raw.clubs, 'clubs').map((club) => text(club, 'clubs')),
@@ -68,7 +70,8 @@ function contentPart(value: unknown): ContentPart {
   }
   if (type === 'list') {
     const items = list(raw.items, 'content items').map((item) => text(item, 'content items'));
-    return items.length > 0 ? { type, items } : fail('content items');
+    const ordered = typeof raw.ordered === 'boolean' ? raw.ordered : fail('content ordered');
+    return items.length > 0 ? { type, ordered, items } : fail('content items');
   }
   return fail('content type');
 }
@@ -77,9 +80,20 @@ function contentPart(value: unknown): ContentPart {
 export function parseFullArticle(value: unknown): FullArticle {
   const article = parseArticle(value);
   const raw = object(value, 'article');
-  // Only an article that may be premium can come without text.
-  if (raw.content === null && article.isPremium !== false) return { ...article, content: null };
+  if (article.opensIn === 'newspaper') {
+    // Never keep a text that only the newspaper may show, even if it arrives.
+    if (raw.content !== null) list(raw.content, 'content');
+    return { ...article, content: null };
+  }
   const content = list(raw.content, 'content').map(contentPart);
-  if (content.length === 0 && article.isPremium !== true) fail('content');
+  if (content.length === 0) fail('content');
   return { ...article, content };
+}
+
+/** Check the list of clubs or leagues, which is in the field with that name. */
+export function parseNamedList(value: unknown, field: 'clubs' | 'leagues'): Named[] {
+  return list(object(value, field)[field], field).map((entry) => {
+    const raw = object(entry, field);
+    return { id: text(raw.id, `${field} id`), name: text(raw.name, `${field} name`) };
+  });
 }

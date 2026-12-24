@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLUBS, LEAGUES } from '../filters';
+import { CLUBS } from '../filters';
 import { safeArticleUrl } from '../links';
 import { NOW } from '../test/articles';
 import { createDemoNewsApi } from './demo';
@@ -32,10 +32,30 @@ describe('createDemoNewsApi', () => {
     expect(articles.every(({ clubs }) => clubs.includes(id))).toBe(true);
   });
 
-  it.each(LEAGUES)('has some news, but not all, for $name', async ({ id }) => {
-    const articles = await readAll({ kind: 'league', id });
-    expect(articles.length).toBeGreaterThan(0);
-    expect(articles.length).toBeLessThan((await readAll({ kind: 'all' })).length);
+  it('has some news, but not all, for each of the five leagues', async () => {
+    const leagues = await api.listLeagues(new AbortController().signal);
+    expect(leagues.map(({ name }) => name)).toEqual([
+      'Primeira Liga',
+      'Segunda Liga',
+      'Taça de Portugal',
+      'Liga dos Campeões',
+      'Liga Europa',
+    ]);
+    const all = await readAll({ kind: 'all' });
+    for (const { id } of leagues) {
+      const articles = await readAll({ kind: 'league', id });
+      expect(articles.length, id).toBeGreaterThan(0);
+      expect(articles.length, id).toBeLessThan(all.length);
+    }
+  });
+
+  it('has a name for 18 clubs, also for each club of the news and the menu', async () => {
+    const clubs = await api.listClubs(new AbortController().signal);
+    expect(new Set(clubs.map(({ id }) => id)).size).toBe(18);
+    expect(clubs).toEqual(expect.arrayContaining(CLUBS));
+    const used = (await readAll({ kind: 'all' })).flatMap((article) => article.clubs);
+    expect(used).toContain('braga');
+    expect(clubs.map(({ id }) => id)).toEqual(expect.arrayContaining(used));
   });
 
   it('gives text for every free article and none for a premium one', async () => {
@@ -45,6 +65,7 @@ describe('createDemoNewsApi', () => {
     for (const listed of articles) {
       const { content, ...rest } = await api.getArticle(listed.id, signal);
       expect(rest).toEqual(listed);
+      expect(listed.opensIn).toBe(listed.isPremium ? 'newspaper' : 'app');
       if (listed.isPremium) expect(content).toBeNull();
       else expect(new Set(content?.map(({ type }) => type)).size).toBe(4);
     }

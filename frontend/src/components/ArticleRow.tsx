@@ -1,14 +1,14 @@
 import { useContext } from 'react';
 import type { Article } from '../api/types';
 import { articleTime, formatTime } from '../dates';
-import { clubName } from '../filters';
 import { safeArticleUrl } from '../links';
+import { useClubName } from '../lists';
 import { articleHref, OpenArticleContext, openInApp } from '../navigation';
 
 export function ArticleRow({ article }: { article: Article }) {
   const onOpen = useContext(OpenArticleContext);
-  // Only a free article is read in the app. When we do not know, it opens on the newspaper.
-  const inApp = article.isPremium === false;
+  const clubName = useClubName();
+  const inApp = article.opensIn === 'app';
   const url = safeArticleUrl(article.url);
   const time = articleTime(article);
 

@@ -79,6 +79,43 @@ describe('focus', () => {
   });
 });
 
+describe('a page with few or no articles', () => {
+  const more = () => screen.getByRole('button', { name: 'Mostrar mais' });
+
+  it('does not say that there is no news while there is more', async () => {
+    show(
+      fakeList()
+        .mockResolvedValueOnce(page([], 'a'))
+        .mockResolvedValueOnce(page([], 'b'))
+        .mockResolvedValueOnce(page([1])),
+    );
+    await press('Mostrar mais');
+    await waitFor(() => expect(more()).toHaveFocus());
+    expect(screen.getByText(/Ainda não encontrámos notícias/)).toBeVisible();
+    expect(screen.queryByText(/Ainda não há notícias aqui/)).toBeNull();
+    await userEvent.click(more());
+    await waitFor(() => expect(link(1)).toHaveFocus());
+    expect(screen.queryByText(/Ainda não/)).toBeNull();
+  });
+
+  it('says that there is no news when the last page is empty too', async () => {
+    show(fakeList().mockResolvedValueOnce(page([], 'a')).mockResolvedValueOnce(page([])));
+    await press('Mostrar mais');
+    expect(await screen.findByText(/Ainda não há notícias aqui/)).toBeVisible();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('keeps the focus at the end of the list when the last page is empty', async () => {
+    show(
+      fakeList()
+        .mockResolvedValueOnce(page([1, 2], 'a'))
+        .mockResolvedValueOnce(page([])),
+    );
+    await press('Mostrar mais');
+    await waitFor(() => expect(link(2)).toHaveFocus());
+  });
+});
+
 describe('load time', () => {
   it('is not shown as the time of an update', async () => {
     show(fakeList().mockResolvedValue(page([1])));

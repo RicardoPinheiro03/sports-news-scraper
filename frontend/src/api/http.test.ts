@@ -63,6 +63,7 @@ describe('getArticle', () => {
     title: 'Título',
     url: 'https://www.record.pt/x',
     isPremium: false,
+    opensIn: 'app',
     publishedAt: null,
     firstSeenAt: '2026-07-15T10:35:00Z',
     clubs: [],
@@ -95,6 +96,28 @@ describe('getArticle', () => {
   });
 });
 
+describe.each([
+  ['listLeagues', '/api/v1/leagues', 'leagues'],
+  ['listClubs', '/api/v1/clubs', 'clubs'],
+] as const)('%s', (method, address, field) => {
+  const get = (fetcher: typeof fetch) =>
+    createHttpNewsApi(fetcher)[method](new AbortController().signal);
+
+  it('reads the list', async () => {
+    const list = [{ id: 'a', name: 'A' }];
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ [field]: list }));
+    await expect(get(fetcher)).resolves.toEqual(list);
+    expect(fetcher).toHaveBeenCalledWith(address, expect.anything());
+  });
+
+  it('reports a needed sign-in, a server error and a wrong format', async () => {
+    const status = (code: number) => async () => new Response(null, { status: code });
+    await expect(get(status(401))).rejects.toThrow(SignInRequiredError);
+    await expect(get(status(503))).rejects.toThrow(NewsApiError);
+    await expect(get(async () => Response.json([]))).rejects.toThrow(NewsApiError);
+  });
+});
+
 describe('timeout', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -108,7 +131,7 @@ describe('timeout', () => {
       init?.signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
     });
 
-  it.each(['listArticles', 'getArticle'] as const)(
+  it.each(['listArticles', 'getArticle', 'listLeagues', 'listClubs'] as const)(
     '%s gives up after 10 seconds without an answer',
     async (method) => {
       vi.useFakeTimers();
@@ -123,7 +146,9 @@ describe('timeout', () => {
       const request =
         method === 'getArticle'
           ? api.getArticle(1, signal)
-          : api.listArticles({ kind: 'all' }, null, signal);
+          : method === 'listArticles'
+            ? api.listArticles({ kind: 'all' }, null, signal)
+            : api[method](signal);
       request.catch(failed);
 
       await vi.advanceTimersByTimeAsync(9_999);

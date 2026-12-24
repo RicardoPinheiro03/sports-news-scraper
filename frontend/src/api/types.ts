@@ -6,6 +6,8 @@ export interface Article {
   url: string;
   /** Null when the newspaper does not show it. */
   isPremium: boolean | null;
+  /** Where the text can be read: in the app, or only on the website of the newspaper. */
+  opensIn: 'app' | 'newspaper';
   /** Null when the newspaper has no time. */
   publishedAt: Date | null;
   firstSeenAt: Date;
@@ -21,12 +23,19 @@ export interface ArticlePage {
 
 /** One part of the clean text of an article. It is never HTML. */
 export type ContentPart =
-  { type: 'paragraph' | 'subheading' | 'quote'; text: string } | { type: 'list'; items: string[] };
+  | { type: 'paragraph' | 'subheading' | 'quote'; text: string }
+  | { type: 'list'; ordered: boolean; items: string[] };
 
 /** One article with its text, as `GET /api/v1/articles/{id}` gives it. */
 export interface FullArticle extends Article {
-  /** Null for a premium article: we never have its text. */
+  /** Null when only the newspaper has the text. */
   content: ContentPart[] | null;
+}
+
+/** A club or a league. */
+export interface Named {
+  id: string;
+  name: string;
 }
 
 export type Filter =
@@ -35,6 +44,8 @@ export type Filter =
 export interface NewsApi {
   listArticles(filter: Filter, cursor: string | null, signal: AbortSignal): Promise<ArticlePage>;
   getArticle(id: number, signal: AbortSignal): Promise<FullArticle>;
+  listLeagues(signal: AbortSignal): Promise<Named[]>;
+  listClubs(signal: AbortSignal): Promise<Named[]>;
 }
 
 /** The backend wants a sign-in first (401). */

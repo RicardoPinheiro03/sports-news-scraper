@@ -9,10 +9,11 @@ import {
   type Article,
   type ArticlePage,
   type FullArticle,
+  type Named,
   type NewsApi,
 } from './api/types';
 import { App } from './App';
-import { article, NOW } from './test/articles';
+import { article, fakeApi, NOW } from './test/articles';
 
 const clock = () => NOW;
 
@@ -21,7 +22,10 @@ function page(articles: Article[], nextCursor: string | null = null): ArticlePag
 }
 
 function show(listArticles: NewsApi['listArticles'], signInUrl: string | null = '/sign-in') {
-  const api = { listArticles, getArticle: fakeGet() };
+  showApi(fakeApi({ listArticles }), signInUrl);
+}
+
+function showApi(api: NewsApi, signInUrl: string | null = '/sign-in') {
   render(<App api={api} clock={clock} signInUrl={signInUrl} demo={false} />);
 }
 
@@ -31,7 +35,11 @@ const fakeList = () => vi.fn<NewsApi['listArticles']>();
 
 describe('feed', () => {
   it('shows a loading message and then the news', async () => {
-    show(fakeList().mockResolvedValue(page([article({ isPremium: null, clubs: ['porto'] })])));
+    show(
+      fakeList().mockResolvedValue(
+        page([article({ isPremium: null, opensIn: 'newspaper', clubs: ['porto'] })]),
+      ),
+    );
     expect(screen.getByText('A carregar notícias…')).toBeVisible();
 
     const row = await screen.findByRole('article');
@@ -58,7 +66,7 @@ describe('feed', () => {
   });
 
   it('does not open an unsafe link', async () => {
-    const unsafe = article({ isPremium: null, url: 'javascript:alert(1)' });
+    const unsafe = article({ opensIn: 'newspaper', url: 'javascript:alert(1)' });
     show(fakeList().mockResolvedValue(page([unsafe])));
     const row = await screen.findByRole('article');
     expect(within(row).queryByRole('link')).toBeNull();
@@ -114,10 +122,11 @@ describe('feed', () => {
 });
 
 describe('menu', () => {
-  const showDemo = () => show(createDemoNewsApi(clock).listArticles);
+  const showDemo = () => showApi(createDemoNewsApi(clock));
 
-  it('has the three big clubs and the leagues', () => {
+  it('has the three big clubs and the leagues', async () => {
     showDemo();
+    await screen.findByRole('region', { name: 'Competições' });
     const names = (title: string) =>
       within(screen.getByRole('region', { name: title }))
         .getAllByRole('link')
@@ -148,8 +157,9 @@ describe('menu', () => {
   it('starts with the league in the address', async () => {
     window.history.replaceState(null, '', '/?liga=segunda-liga');
     showDemo();
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Segunda Liga');
     expect(await screen.findAllByRole('article')).toHaveLength(2);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Segunda Liga');
+    expect(document.title).toBe('Segunda Liga | Notícias da Bola');
   });
 
   it('follows the back button', () => {
@@ -178,6 +188,96 @@ describe('menu', () => {
   });
 });
 
+describe('lists of the API', () => {
+  const h1 = () => screen.getByRole('heading', { level: 1 });
+  const all = { kind: 'all' };
+  const news = () => fakeList().mockResolvedValue(page([article({ clubs: ['braga'] })]));
+
+  it('shows the name of a club that is not in the menu', async () => {
+    showApi(fakeApi({ listArticles: news() }));
+    expect(await screen.findByText('Braga')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Braga' })).toBeNull();
+  });
+
+  it('waits for the leagues before it asks for the news of a league', async () => {
+    window.history.replaceState(null, '', '/?liga=liga-europa');
+    let answer: (leagues: Named[]) => void = () => undefined;
+    const listArticles = news();
+    const listLeagues = () => new Promise<Named[]>((resolve) => (answer = resolve));
+    showApi(fakeApi({ listArticles, listLeagues }));
+    expect(screen.getByText('A carregar notícias…')).toBeVisible();
+    expect(h1()).toHaveTextContent(/^Notícias$/);
+    await act(async () => undefined);
+    expect(listArticles).not.toHaveBeenCalled();
+
+    await act(async () => answer([{ id: 'liga-europa', name: 'Liga Europa' }]));
+    expect(await screen.findByRole('article')).toBeVisible();
+    expect(h1()).toHaveTextContent('Liga Europa');
+    expect(screen.getByRole('link', { name: 'Liga Europa' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(listArticles.mock.calls.map(([filter]) => filter)).toEqual([
+      { kind: 'league', id: 'liga-europa' },
+    ]);
+  });
+
+  it('does not wait for the leagues without a league, and asks only once', async () => {
+    let answer: (leagues: Named[]) => void = () => undefined;
+    const listArticles = news();
+    const listLeagues = () => new Promise<Named[]>((resolve) => (answer = resolve));
+    showApi(fakeApi({ listArticles, listLeagues }));
+    expect(await screen.findByRole('article')).toBeVisible();
+    await act(async () => answer([{ id: 'liga-europa', name: 'Liga Europa' }]));
+    expect(screen.getByRole('link', { name: 'Liga Europa' })).toBeVisible();
+    expect(listArticles).toHaveBeenCalledOnce();
+  });
+
+  it('shows all news for an unknown league, without asking for that league', async () => {
+    window.history.replaceState(null, '', '/?liga=desconhecida');
+    const listArticles = news();
+    showApi(fakeApi({ listArticles }));
+    expect(await screen.findByRole('article')).toBeVisible();
+    expect(h1()).toHaveTextContent('Todas as notícias');
+    expect(screen.getByRole('link', { name: 'Todas' })).toHaveAttribute('aria-current', 'page');
+    expect(listArticles.mock.calls.map(([filter]) => filter)).toEqual([all]);
+  });
+
+  it.each(['/', '/?liga=liga-europa'])('works at %s when the lists fail', async (address) => {
+    window.history.replaceState(null, '', address);
+    const broken = async () => Promise.reject(new NewsApiError('broken'));
+    const listArticles = news();
+    showApi(fakeApi({ listArticles, listLeagues: broken, listClubs: broken }));
+    expect(await screen.findByRole('article')).toBeVisible();
+    expect(screen.getByText('braga')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Competições' })).toBeNull();
+    expect(screen.queryByText(/Não foi possível/)).toBeNull();
+    expect(listArticles.mock.calls.map(([filter]) => filter)).toEqual([all]);
+  });
+
+  it('asks for a sign-in only once when every request wants one', async () => {
+    window.history.replaceState(null, '', '/?liga=liga-europa');
+    const signIn = async () => Promise.reject(new SignInRequiredError());
+    showApi(fakeApi({ listArticles: signIn, listLeagues: signIn, listClubs: signIn }));
+    expect(await screen.findAllByText(/carrega em Entrar/)).toHaveLength(1);
+  });
+
+  it('goes back from an article to a league that is not known yet', async () => {
+    window.history.replaceState({ from: '?liga=liga-europa' }, '', '/artigo/7');
+    showApi(
+      fakeApi({
+        getArticle: fakeGet().mockResolvedValue({ ...article(), content: null }),
+        listLeagues: () => new Promise(() => undefined),
+      }),
+    );
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.getByRole('link', { name: 'Voltar às notícias' })).toHaveAttribute(
+      'href',
+      '/?liga=liga-europa',
+    );
+  });
+});
+
 describe('login button', () => {
   it('goes to the sign-in page', async () => {
     show(fakeList().mockResolvedValue(page([])), '/sign-in');
@@ -200,7 +300,7 @@ describe('article address', () => {
 
   function showWith(getArticle = fakeGet().mockResolvedValue(full)) {
     const listArticles = fakeList().mockResolvedValue(page([full]));
-    render(<App api={{ listArticles, getArticle }} clock={clock} signInUrl={null} demo={false} />);
+    showApi(fakeApi({ listArticles, getArticle }), null);
     return getArticle;
   }
 

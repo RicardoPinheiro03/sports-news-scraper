@@ -5,7 +5,8 @@ import { ArticlePage } from './components/ArticlePage';
 import { Feed } from './components/Feed';
 import { LoginButton } from './components/LoginButton';
 import { Menu } from './components/Menu';
-import { filterFromSearch, filterName, filterToHref } from './filters';
+import { filterFromSearch, filterName, filterToHref, knownFilter } from './filters';
+import { ClubsContext, useLists } from './lists';
 import { articleHref, OpenArticleContext } from './navigation';
 
 interface Props {
@@ -37,8 +38,11 @@ function viewFromAddress(): View {
 export function App({ api, clock, signInUrl, demo }: Props) {
   const [view, setView] = useState(viewFromAddress);
   const [loginNotice, setLoginNotice] = useState(false);
-  const { filter } = view;
-  const title = filterName(filter);
+  const { leagues, clubs } = useLists(api);
+  // Null while a league in the address waits for the list of leagues.
+  const known = knownFilter(view.filter, leagues);
+  const filter = known ?? view.filter;
+  const title = known ? filterName(known, leagues) : 'Notícias';
 
   useEffect(() => {
     const followAddress = () => setView(viewFromAddress());
@@ -85,22 +89,30 @@ export function App({ api, clock, signInUrl, demo }: Props) {
         <aside className="notice">Versão de demonstração: as notícias são inventadas.</aside>
       )}
       <div className="page">
-        <Menu selected={filter} onSelect={select} />
+        <Menu leagues={leagues} selected={filter} onSelect={select} />
         <main>
-          {view.page === 'article' ? (
-            <ArticlePage
-              key={view.id}
-              api={api}
-              id={view.id}
-              backHref={filterToHref(filter)}
-              onBack={() => select(filter)}
-            />
-          ) : (
-            <OpenArticleContext value={openArticle}>
-              <h1>{title}</h1>
-              <Feed key={filterToHref(filter)} api={api} clock={clock} filter={filter} />
-            </OpenArticleContext>
-          )}
+          <ClubsContext value={clubs}>
+            {view.page === 'article' ? (
+              <ArticlePage
+                key={view.id}
+                api={api}
+                id={view.id}
+                backHref={filterToHref(filter)}
+                onBack={() => select(filter)}
+              />
+            ) : (
+              <OpenArticleContext value={openArticle}>
+                <h1>{title}</h1>
+                {known ? (
+                  <Feed key={filterToHref(known)} api={api} clock={clock} filter={known} />
+                ) : (
+                  <p role="status" className="message">
+                    A carregar notícias…
+                  </p>
+                )}
+              </OpenArticleContext>
+            )}
+          </ClubsContext>
         </main>
       </div>
     </>

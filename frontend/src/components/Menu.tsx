@@ -1,19 +1,25 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
-import type { Filter } from '../api/types';
-import { ALL, CLUBS, filterName, filterToHref, LEAGUES } from '../filters';
+import type { Filter, Named } from '../api/types';
+import { ALL, CLUBS, filterName, filterToHref } from '../filters';
 
 interface Props {
+  /** Null while they load. */
+  leagues: Named[] | null;
   selected: Filter;
   onSelect: (filter: Filter) => void;
 }
 
-const GROUPS: { title: string; filters: Filter[] }[] = [
-  { title: 'Clubes', filters: [ALL, ...CLUBS.map(({ id }): Filter => ({ kind: 'club', id }))] },
-  { title: 'Competições', filters: LEAGUES.map(({ id }): Filter => ({ kind: 'league', id })) },
-];
-
-export function Menu({ selected, onSelect }: Props) {
+export function Menu({ leagues, selected, onSelect }: Props) {
   const current = filterToHref(selected);
+  const groups: { title: string; filters: Filter[] }[] = [
+    { title: 'Clubes', filters: [ALL, ...CLUBS.map(({ id }): Filter => ({ kind: 'club', id }))] },
+  ];
+  if (leagues && leagues.length > 0) {
+    const filters = leagues.map(({ id }): Filter => ({ kind: 'league', id }));
+    groups.push({ title: 'Competições', filters });
+  }
+  // A selected league gets its entry only when the leagues arrive.
+  const shown = groups.some(({ filters }) => filters.some((f) => filterToHref(f) === current));
   const menu = useRef<HTMLElement>(null);
 
   // On a phone the rows scroll sideways, so the selected entry can be out of view.
@@ -27,7 +33,7 @@ export function Menu({ selected, onSelect }: Props) {
     const gutter = parseFloat(getComputedStyle(row).paddingLeft) || 0;
     if (entry.left < view.left + gutter) row.scrollLeft -= view.left + gutter - entry.left;
     else if (entry.right > view.right - gutter) row.scrollLeft += entry.right - view.right + gutter;
-  }, [current]);
+  }, [current, shown]);
 
   function open(event: MouseEvent, filter: Filter) {
     // Let the browser open a new tab when the user asks for one.
@@ -38,7 +44,7 @@ export function Menu({ selected, onSelect }: Props) {
 
   return (
     <nav ref={menu} className="menu" aria-label="Filtrar notícias">
-      {GROUPS.map(({ title, filters }) => (
+      {groups.map(({ title, filters }) => (
         <section key={title} aria-label={title}>
           <h2>{title}</h2>
           <ul>
@@ -52,7 +58,7 @@ export function Menu({ selected, onSelect }: Props) {
                     onClick={(event) => open(event, filter)}
                   >
                     {filter.kind === 'club' && <span className="dot" data-club={filter.id} />}
-                    {filter.kind === 'all' ? 'Todas' : filterName(filter)}
+                    {filter.kind === 'all' ? 'Todas' : filterName(filter, leagues)}
                   </a>
                 </li>
               );

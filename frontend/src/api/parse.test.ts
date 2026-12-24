@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseArticlePage, parseFullArticle } from './parse';
+import { parseArticlePage, parseFullArticle, parseNamedList } from './parse';
 import { NewsApiError } from './types';
 
 const RAW = {
@@ -8,6 +8,7 @@ const RAW = {
   title: 'Ação à portuguesa',
   url: 'https://www.abola.pt/x',
   isPremium: null,
+  opensIn: 'newspaper',
   publishedAt: null,
   firstSeenAt: '2026-07-15T10:35:00Z',
   clubs: ['benfica'],
@@ -28,6 +29,13 @@ describe('parseArticlePage', () => {
     });
   });
 
+  it('refuses an article without opensIn, and ignores a field that it does not know', () => {
+    const read = (raw: object) => parseArticlePage({ articles: [raw], nextCursor: null });
+    expect(() => read({ ...RAW, opensIn: undefined })).toThrow(NewsApiError);
+    const [article] = read({ ...RAW, updatedAt: '2026-07-15T10:35:00Z', later: 1 }).articles;
+    expect(article).toEqual(read(RAW).articles[0]);
+  });
+
   it.each([
     ['no list', { nextCursor: null }],
     ['no cursor field', { articles: [] }],
@@ -39,6 +47,7 @@ describe('parseArticlePage', () => {
       title: ' ',
       url: 5,
       isPremium: 'yes',
+      opensIn: 'browser',
       publishedAt: 'yesterday',
       firstSeenAt: null,
       clubs: [3],
@@ -81,26 +90,39 @@ describe('parseFullArticle', () => {
     { type: 'paragraph', text: 'Primeiro <b>parágrafo</b>' },
     { type: 'subheading', text: 'Subtítulo' },
     { type: 'quote', text: 'Citação' },
-    { type: 'list', items: ['um', 'dois'] },
+    { type: 'list', ordered: true, items: ['um', 'dois'] },
+    { type: 'list', ordered: false, items: ['três'] },
   ];
-  const free = { ...RAW, isPremium: false, content };
+  const free = { ...RAW, isPremium: false, opensIn: 'app', content };
 
   it('reads every kind of part, and keeps HTML as plain text', () => {
     expect(parseFullArticle(free).content).toEqual(content);
   });
 
-  it.each([true, null])('accepts no text when isPremium is %s', (isPremium) => {
-    expect(parseFullArticle({ ...RAW, isPremium, content: null }).content).toBeNull();
-  });
+  it.each([true, false, null])(
+    'has no text when the newspaper has it (isPremium %s)',
+    (isPremium) => {
+      const raw = { ...RAW, isPremium, opensIn: 'newspaper' };
+      expect(parseFullArticle({ ...raw, content: null }).content).toBeNull();
+      // The API must not send these, but a text must never get further than here.
+      expect(parseFullArticle({ ...raw, content: [] }).content).toBeNull();
+      expect(parseFullArticle({ ...raw, content }).content).toBeNull();
+    },
+  );
 
-  it('accepts an empty text for a premium article', () => {
-    expect(parseFullArticle({ ...RAW, isPremium: true, content: [] }).content).toEqual([]);
+  it('reads the text of an article that opens in the app, also when it is premium', () => {
+    expect(parseFullArticle({ ...free, isPremium: true }).content).toEqual(content);
   });
 
   it.each<[string, unknown]>([
     ['null', null],
     ['a wrong article field', { ...free, title: 5 }],
     ['no content field', { ...RAW, isPremium: true }],
+    [
+      'no text on a premium article that opens in the app',
+      { ...free, isPremium: true, content: null },
+    ],
+    ['a wrong text on an article for the newspaper', { ...RAW, content: '<p>x</p>' }],
     ['no text on a free article', { ...free, content: null }],
     ['an empty text on a free article', { ...free, content: [] }],
     ['an empty text when we do not know', { ...free, isPremium: null, content: [] }],
@@ -110,11 +132,34 @@ describe('parseFullArticle', () => {
       'an unknown part': { type: 'html', text: '<p>x</p>' },
       'a paragraph without text': { type: 'paragraph' },
       'an empty quote': { type: 'quote', text: ' ' },
-      'a list without items': { type: 'list' },
-      'an empty list part': { type: 'list', items: [] },
-      'a list with a number': { type: 'list', items: ['a', 2] },
+      'a list without items': { type: 'list', ordered: true },
+      'an empty list part': { type: 'list', ordered: true, items: [] },
+      'a list with a number': { type: 'list', ordered: true, items: ['a', 2] },
+      'a list that does not say if it has an order': { type: 'list', items: ['a'] },
+      'a list with a wrong order': { type: 'list', ordered: 'yes', items: ['a'] },
     }).map(([name, part]): [string, unknown] => [name, { ...free, content: [...content, part] }]),
   ])('refuses %s', (_name, value) => {
     expect(() => parseFullArticle(value)).toThrow(NewsApiError);
+  });
+});
+
+describe('parseNamedList', () => {
+  const primeira = { id: 'primeira-liga', name: 'Primeira Liga' };
+
+  it('reads the names, and leaves out what the app does not use', () => {
+    const raw = { leagues: [{ ...primeira, clubs: ['benfica'] }], later: 1 };
+    expect(parseNamedList(raw, 'leagues')).toEqual([primeira]);
+    expect(parseNamedList({ clubs: [] }, 'clubs')).toEqual([]);
+  });
+
+  it.each<[string, unknown]>([
+    ['null', null],
+    ['a list without an object', [primeira]],
+    ['the wrong list', { clubs: [primeira] }],
+    ['an entry that is not an object', { leagues: ['primeira-liga'] }],
+    ['an entry without an id', { leagues: [primeira, { name: 'x' }] }],
+    ['an empty name', { leagues: [{ ...primeira, name: ' ' }] }],
+  ])('refuses %s', (_name, value) => {
+    expect(() => parseNamedList(value, 'leagues')).toThrow(NewsApiError);
   });
 });

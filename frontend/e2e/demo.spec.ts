@@ -14,6 +14,11 @@ test('filters the feed, and the back button returns to all news', async ({ page 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Todas as notícias');
 });
 
+test('shows the name of a club that is not in the menu', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('article').getByText('Braga', { exact: true })).toBeVisible();
+});
+
 test('shows more news', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Mostrar mais' }).click();

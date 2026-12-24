@@ -1,8 +1,8 @@
 # Frontend
 
-The news feed of the app, built with React and TypeScript. It has a menu with the three big clubs and the main competitions, and a login button. A free article is read in the app, at `/artigo/<id>`. A premium article, or one that may be premium, opens on the newspaper's website. It works on phones and computers, in light and dark mode. The interface is in Portuguese.
+The news feed of the app, built with React and TypeScript. It has a menu with the three big clubs and the competitions that the backend knows, and a login button. The backend says where each article opens: in the app, at `/artigo/<id>`, or on the newspaper's website, for example for a premium article. It works on phones and computers, in light and dark mode. The interface is in Portuguese.
 
-There is no backend yet. So `npm run dev` shows made-up news, and the login button only says that sign-in is not ready.
+The backend is not ready yet. So `npm run dev` shows made-up news, and the login button only says that sign-in is not ready.
 
 ## Start
 
@@ -33,19 +33,27 @@ npm run e2e -- --trace off
 | `npm run dev`, `npm run build:demo` | Made up, from `src/api/demo.ts`          | Shows a message            |
 | `npm run build`                     | From the backend, `GET /api/v1/articles` | Opens the Keycloak sign-in |
 
-## What the app expects from the backend
+## The API
 
-This is a proposal, until the API is described in `contracts/`.
+The API is described in `contracts/api/openapi.yaml`. That file comes with the pull request of the backend. The app checks each answer: a field that the app uses must be there and be right, and an unknown field is ignored.
 
-- `GET /api/v1/articles` gives the newest articles first. The options are `club`, `league` and `cursor`.
-- The ids of the clubs and leagues are in `src/filters.ts`.
-- The answer is `{ "articles": [...], "nextCursor": "..." }`. `nextCursor` is `null` on the last page.
-- An article has `id`, `newspaper`, `title`, `url`, `isPremium`, `publishedAt`, `firstSeenAt` and `clubs`. Times are in UTC, with `Z` or a numeric offset such as `+00:00`. A time without one is refused.
-- `GET /api/v1/articles/{id}` gives one article with the same fields and `content`. The answer is 404 when there is no such article.
-- `content` is a list of parts: `{ "type": "paragraph" | "subheading" | "quote", "text": "..." }` or `{ "type": "list", "items": ["..."] }`. It is never HTML. `content` is `null` for a premium article. A free article without text is an error.
-- The server that hosts the app must give `index.html` for `/artigo/<id>`, so that a reload works.
-- The answer is 401 when the user is not signed in. The login button opens `/oauth2/authorization/keycloak`.
-- The data model in `ARCHITECTURE.md` has clubs, but no leagues yet. The league filter needs them.
+| Address                     | The app uses it for                                      |
+| --------------------------- | -------------------------------------------------------- |
+| `GET /api/v1/articles`      | The feed, with the options `club`, `league` and `cursor` |
+| `GET /api/v1/articles/{id}` | The page of one article                                  |
+| `GET /api/v1/leagues`       | The competitions in the menu                             |
+| `GET /api/v1/clubs`         | The names of the clubs on an article                     |
+
+- The menu always has the same three clubs, from `src/filters.ts`. Their ids must be the same as in the API.
+- When the leagues or clubs do not load, the feed still works. The menu then has only the clubs, and an article can show the id of a club. A reload tries again.
+- An address with a league, such as `/?liga=primeira-liga`, waits for the list of leagues. An unknown league shows all news.
+
+The app does not use these parts of the API yet: live news (`/api/v1/articles/live`), the time of the last check (`/api/v1/websites`), and the search, dates and newspaper filter of the feed.
+
+## The web server
+
+- The app and the backend have the same address. The web server must pass `/api`, `/oauth2` and `/login/oauth2` to the backend.
+- It must give `index.html` for `/artigo/<id>`, so that a reload works.
 
 ## Security
 

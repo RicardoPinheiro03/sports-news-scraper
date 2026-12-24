@@ -66,7 +66,13 @@ export function Feed({ api, clock, filter }: Props) {
       // The same order as on the page.
       const shown = groupByDay(loaded.articles, loaded.at).flatMap((day) => day.articles);
       const first = shown.findIndex(({ id }) => !old.has(id));
-      root.querySelectorAll('article')[first]?.querySelector<HTMLElement>('h3 a')?.focus();
+      const links = root.querySelectorAll<HTMLElement>('h3 a');
+      const next =
+        root.querySelectorAll('article')[first]?.querySelector<HTMLElement>('h3 a') ??
+        // A page can bring nothing new: stay at the end of the list.
+        root.querySelector<HTMLElement>(':scope > button') ??
+        links[links.length - 1];
+      next?.focus();
     }
   }, [job, status, loaded]);
 
@@ -91,7 +97,11 @@ export function Feed({ api, clock, filter }: Props) {
       <div role="status">
         {status === 'loading' && <p className="message">A carregar notícias…</p>}
         {status === 'ready' && days.length === 0 && (
-          <p className="message">Ainda não há notícias aqui. Escolhe outro clube ou competição.</p>
+          <p className="message">
+            {loaded?.nextCursor == null
+              ? 'Ainda não há notícias aqui. Escolhe outro clube ou competição.'
+              : 'Ainda não encontrámos notícias. Carrega em Mostrar mais para continuar a procurar.'}
+          </p>
         )}
         {status === 'sign-in' && (
           <p className="message">Para ver as notícias, carrega em Entrar no topo da página.</p>

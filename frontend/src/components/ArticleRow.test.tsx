@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { Article } from '../api/types';
+import { ClubsContext } from '../lists';
 import { OpenArticleContext } from '../navigation';
 import { article } from '../test/articles';
 import { ArticleRow } from './ArticleRow';
@@ -49,16 +50,35 @@ describe('ArticleRow', () => {
     expect(screen.queryByText('Ligação indisponível')).toBeNull();
   });
 
-  it.each([true, null])('opens the newspaper when isPremium is %s', (isPremium) => {
-    show({ isPremium });
-    const link = screen.getByRole('link', { name: /Título de teste/ });
-    expect(link).toHaveAttribute('href', 'https://www.record.pt/teste');
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  it.each([true, false, null])(
+    'opens the newspaper when it has the text (isPremium %s)',
+    (isPremium) => {
+      show({ isPremium, opensIn: 'newspaper' });
+      const link = screen.getByRole('link', { name: /Título de teste/ });
+      expect(link).toHaveAttribute('href', 'https://www.record.pt/teste');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    },
+  );
+
+  it.each([true, null])('opens the app when it has the text (isPremium %s)', (isPremium) => {
+    show({ isPremium, opensIn: 'app' });
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/artigo/7');
+    expect(screen.queryAllByText('Só para assinantes')).toHaveLength(isPremium ? 1 : 0);
+  });
+
+  it('shows the name of a club, or its id when the API has no name', () => {
+    render(
+      <ClubsContext value={[{ id: 'braga', name: 'Braga' }]}>
+        <ArticleRow article={article({ clubs: ['braga', 'arouca'] })} />
+      </ClubsContext>,
+    );
+    expect(screen.getByText('Braga')).toBeVisible();
+    expect(screen.getByText('arouca')).toBeVisible();
   });
 
   it('has no link for a premium article with an unsafe address', () => {
-    show({ isPremium: true, url: 'https://example.org/' });
+    show({ isPremium: true, opensIn: 'newspaper', url: 'https://example.org/' });
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.getByText('Ligação indisponível')).toBeVisible();
   });

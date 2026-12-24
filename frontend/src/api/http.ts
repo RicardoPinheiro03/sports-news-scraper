@@ -1,4 +1,4 @@
-import { parseArticlePage, parseFullArticle } from './parse';
+import { parseArticlePage, parseFullArticle, parseNamedList } from './parse';
 import { ArticleNotFoundError, NewsApiError, SignInRequiredError, type NewsApi } from './types';
 
 const TIMEOUT_MS = 10_000;
@@ -41,6 +41,12 @@ export function createHttpNewsApi(fetcher: typeof fetch): NewsApi {
     async getArticle(id, signal) {
       const address = `/api/v1/articles/${id}`;
       return parseFullArticle(await get(address, signal, () => new ArticleNotFoundError()));
+    },
+    async listLeagues(signal) {
+      return parseNamedList(await get('/api/v1/leagues', signal), 'leagues');
+    },
+    async listClubs(signal) {
+      return parseNamedList(await get('/api/v1/clubs', signal), 'clubs');
     },
   };
 }
