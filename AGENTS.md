@@ -17,10 +17,11 @@ If two files disagree, stop and ask the owner. Do not guess.
 1. Take one task from `ROADMAP.md`. Take the first open task whose dependencies are done, unless the owner names one.
 2. Give a short plan before you edit more than three files.
 3. Work on a branch named `<task-id>-<short-name>`, for example `t03-storage`.
-4. Write tests with the code.
-5. Run all checks. All must pass.
-6. Mark the task as done in `ROADMAP.md` in the same change.
-7. Report what changed, what was tested, and what is still open.
+4. Change only one component (one app folder) in a pull request. GitHub Actions checks this. Only the owner can allow an exception, with the label `cross-component`.
+5. Write tests with the code.
+6. Run all checks. All must pass.
+7. Mark the task as done in `ROADMAP.md` in the same change.
+8. Report what changed, what was tested, and what is still open.
 
 Do not do work outside the task. Write extra ideas in the "Later" section of `ROADMAP.md`.
 
