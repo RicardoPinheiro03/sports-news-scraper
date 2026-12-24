@@ -3,7 +3,7 @@
 | ID | Feature | State |
 |---|---|---|
 | S1 | [Read the club news](club-news.md) of A Bola and Record | `discussing` |
-| S2 | [Club map and tags](club-map.md): know which club pages to visit | `discussing` |
+| S2 | [Club map and tags](club-map.md): know which club pages to visit | `decided` |
 | S3 | Check each website every 5 minutes, and less often at night | `idea` |
 | S4 | Slow down or stop when a website refuses requests | `idea` |
 | S5 | Send each new article to RabbitMQ without losing any | `idea` |
