@@ -59,8 +59,8 @@ Refined version, proposed by Claude and still under discussion:
  |  one container per website   |
  |                              |
  |  1. check robots.txt         |     +-----------+
- |  2. light check, then the    |---->| newspaper |
- |     club pages with news     |     +-----------+
+ |  2. light check, club pages, |---->| newspaper |
+ |     then new free articles   |     +-----------+
  |  3. read them with XPath     |
  |  4. validate, tag = club     |
  +------------------------------+
@@ -80,7 +80,7 @@ Refined version, proposed by Claude and still under discussion:
 #### Tags and the club map
 
 - A tag is a club. It comes from the page where the scraper found the article, not from words in the title.
-- The club map lists, for each website, the club and the address of its news page. Apart from the list of latest news, the scraper visits only these pages.
+- The club map lists, for each website, the club and the address of its news page. Apart from the list of latest news, the scraper visits only these pages and the pages of new free articles.
 - An article on two club pages, such as a derby, is one article with two tags.
 - A page in the map must always have news. If the scraper finds none, it reports an error, because the address or the layout has changed.
 
@@ -177,6 +177,16 @@ Refined version, proposed by Claude and still under discussion:
 
 Scala application that takes in the messages from the middleware, cleans the data, this is, cleans out the bad accents or re-adds them on the right spots, cleans out bad context (like an ad on the middle of the article) and adds it to the database/gives it back to the middleware.
 
+The goal is to show the title and the article as they are on the newspaper's website: the same words, in the same order, with the same paragraphs, subheadings and quotes. The normalizer removes only what is not part of the article. It never rewrites or shortens the text.
+
+What it cleans:
+
+- **Title and content:** wrong accents, HTML codes, extra spaces and hidden characters.
+- **Content only:** ads, "read also" links and other parts that are not the article.
+- Accents: first read the page with its correct encoding. If a letter is already lost, do not guess it. Keep the raw text and report it.
+- A premium article has only a title. Its content is empty, and this is not an error.
+- If a free article has no content after cleaning, report an error. The page layout has probably changed.
+
 #### Redis
 
 Serves as a cache. Users should access Redis in order to not fustigate the database.
@@ -202,6 +212,7 @@ These parts describe the first design (command line and SQLite). They are not up
 | `source` | text | Adapter name |
 | `url` | text | Canonical URL, unique |
 | `title` | text | Original Portuguese text |
+| `content` | text or null | Clean text of a free article. Null for a premium article |
 | `section` | text or null | For example, football |
 | `is_premium` | true, false or null | Null when the source does not show it |
 | `published_at` | UTC time or null | Null when the source has no time |
@@ -233,5 +244,5 @@ Save with an upsert on `url`. If the title changed, update it and keep `first_se
 | D4 | No queue | A few hundred rows per run do not load a database | Measured write delays or many workers |
 | D5 | No Redis cache | There are no web clients to serve | A public API has measured slow reads |
 | D6 | External scheduler | The app stays simple and easy to test | Runs must react to events |
-| D7 | Metadata only | Lower copyright risk and less data | The owner gets permission |
+| D7 | Metadata, and the full text of free articles. No images | The owner wants to read free articles in the PWA | The legal check says otherwise |
 | D8 | Command line first, then a PWA, then an Android app | Prove that collecting works before building screens | Version 1 runs for seven days without manual repair |

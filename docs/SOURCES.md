@@ -33,7 +33,8 @@ Checked on 2026-12-24 from summaries of `robots.txt`, the A Bola terms and the R
 
 ## Use
 
-- Now: private, non-commercial use by the owner. Store only metadata and links.
+- Now: private, non-commercial use by the owner. Store metadata, links and the text of free articles.
+- The check above covered only headlines and links. Full text was chosen on 2026-12-24 and still needs its own check. This is paused for now.
 - Later, maybe public: no launch before a new legal review of every source.
 - Portuguese law does not define "very short extracts". Do not assume that public headlines are allowed.
 

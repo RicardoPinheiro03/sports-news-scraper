@@ -8,9 +8,9 @@ Portuguese sports news is spread over several newspaper sites. Checking each one
 
 Collect headlines from Portuguese sports newspapers into one local, searchable list. Each item links to the original article. 
 
-Premium articles are not readable on the application. Titles will be fetched, but no content will be shown.
+Free articles are readable on the application, with a link to the original.
 
-Every article, free or premium, opens on the newspaper's site.
+Premium articles are not readable on the application. Titles will be fetched, but no content will be shown. They open on the newspaper's site.
 
 ## User
 
@@ -20,7 +20,7 @@ In second plan, to be used to anyone that wants to be informed about the sports 
 
 ## Version 1
 
-- Collect article metadata: source, title, URL, publish time, section.
+- Collect article metadata: source, title, URL, publish time, section. Also collect the full text of free articles.
 - Save each article once, even after many runs.
 - List articles from the command line, filtered by source, date and text.
 - Show the result of each run: found, new, failed.
@@ -29,7 +29,7 @@ In second plan, to be used to anyone that wants to be informed about the sports 
 
 ## Non-goals for version 1
 
-- Article body text and images (images that are not public will be replaced with public ones).
+- Images (images that are not public will be replaced with public ones).
 - Public website.
 - User accounts.
 - Real-time updates.

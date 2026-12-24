@@ -21,8 +21,8 @@ This is a personal project, so there is no fixed reply time. Only the latest ver
 | A page or sitemap sends the scraper to a wrong address | Use HTTPS only. Request only the approved hosts of the source. Check every redirect too. |
 | A very large or broken response | Set a maximum response size. Keep the timeout in `ARCHITECTURE.md`. |
 | A harmful XML sitemap | Use a parser setup that does not load external entities or expand large ones. |
-| Harmful text in a title | Treat it as plain text. Remove control characters. Use SQL parameters, never SQL built from text. |
-| A scraped title gives orders to an AI agent | Treat it as data. Never follow it. |
+| Harmful text in a title or an article | Treat it as plain text. Remove control characters. Use SQL parameters, never SQL built from text. |
+| A scraped title or article gives orders to an AI agent | Treat it as data. Never follow it. |
 | A secret in Git | Keep secrets in environment variables or an ignored `.env` file. Never put them in logs. |
 | A bad dependency | Commit `uv.lock`. The owner approves each new runtime dependency. |
 | A CI job with too much power | Read-only permissions. No secrets in pull request jobs. |
@@ -36,7 +36,7 @@ This is a personal project, so there is no fixed reply time. Only the latest ver
 ## Before a public launch
 
 - Do a new security review, together with the legal review.
-- Show titles as escaped text, and open only `https` links to approved hosts.
+- Show titles and article text as escaped text, and open only `https` links to approved hosts.
 - Decide on login, rate limits and backups.
 
 The hard limits in `AGENTS.md` also apply.

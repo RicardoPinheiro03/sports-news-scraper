@@ -69,7 +69,7 @@ Never do these:
 - Change a source to `approved`. Only the owner can do this.
 - Bypass a paywall, login, CAPTCHA, rate limit or IP block.
 - Hide the scraper behind a browser User-Agent or rotating proxies.
-- Store article body text or images.
+- Store images, or the text of premium articles. The text of free articles may be stored in the database, but never in Git.
 - Commit secrets, databases or full copies of real pages.
 
 Ask the owner before these:
