@@ -68,6 +68,12 @@ Refined version, proposed by Claude and still under discussion:
           [ RabbitMQ ] ----> middleware
 ```
 
+#### How it runs
+
+- Each scraper container is always on. It checks its website, sleeps, and repeats. No other part has to start it.
+- The heartbeat has two settings: the check interval (time between two checks) and the request pause (time between two requests in one check).
+- If the scraper crashes, Docker restarts it. It keeps no state, so it simply starts a new check.
+
 #### Tags and the club map
 
 - A tag is a club. It comes from the page where the scraper found the article, not from words in the title.
