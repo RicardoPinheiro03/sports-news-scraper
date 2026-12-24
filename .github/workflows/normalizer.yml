@@ -1,0 +1,55 @@
+name: Normalizer
+
+on:
+  pull_request:
+    paths:
+      - normalizer/**
+      - contracts/**
+      - .github/workflows/normalizer.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: normalizer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
+      - run: sbt scalafmtCheckAll scalafmtSbtCheck test
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -f normalizer/Dockerfile -t normalizer .
+      - name: Start it and check its health
+        run: |
+          docker run --detach --name normalizer --memory 512m normalizer
+          for attempt in $(seq 30); do
+            if docker exec normalizer java -cp '/app/lib/*' sportsnews.normalizer.server.Main health; then
+              healthy=yes
+              break
+            fi
+            sleep 1
+          done
+          docker logs normalizer
+          test "${healthy:-no}" = yes
+      - name: Stop it and check that Java got the signal
+        run: |
+          docker stop --timeout 30 normalizer
+          # 143 is a normal end after SIGTERM. 137 means that Docker had to kill it.
+          test "$(docker inspect --format '{{.State.ExitCode}}' normalizer)" = 143
