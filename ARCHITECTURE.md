@@ -263,7 +263,7 @@ Refined version, proposed by Claude and still under discussion:
                 v
      +----------------------+
      | PWA backend          |
-     | (Spring Boot)        |
+     | (Java, Spring Boot)  |
      | read only, private   |
      +----------------------+
          |              |
@@ -281,9 +281,20 @@ Refined version, proposed by Claude and still under discussion:
 ```
 
 - The frontend talks only to the backend, never to Redis, PostgreSQL or the article storage.
-- The backend uses Spring Boot.
+- The backend uses Java with Spring Boot.
 - The backend only reads. It never changes the news.
 - The middleware owns the database tables and the format of the data in Redis. Go and Spring Boot share no code, so this format is written down once and tested on both sides.
+
+#### Ready for an Android app
+
+The PWA is the first client of the backend. An Android app will be the second one and will use the same API.
+
+- The backend sends data (JSON), never finished pages. Each client decides how to show it.
+- The API has a version in its address, such as `/api/v1`. A new version does not break an app that is already installed.
+- The API is described in one OpenAPI file. The code that calls the API can be generated from it, for the PWA and for Android.
+- Rules such as "a premium article opens on the newspaper's site" are in the backend, so both clients act the same.
+- Sign-in must work for both a browser and an app. The method is still open.
+- Live messages work while the app is open. Notifications for a closed app are a later feature.
 
 ## From the first draft, to review
 
