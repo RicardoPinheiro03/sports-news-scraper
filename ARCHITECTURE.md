@@ -84,6 +84,14 @@ Refined version, proposed by Claude and still under discussion:
 #### Rate Limits
 In order to resolve the **rate-limiting**: a proxy can be added between each scraper instance, avoiding the rate-limit issue.
 
+#### Alternative source
+
+- If a newspaper's own website does not work, its news can come from SAPO, which has content from A Bola, Record and O Jogo.
+- SAPO is one more website with its own scraper container and settings. It is not a special case in the code.
+- Each article keeps two names: the newspaper that wrote it and the website where we found it.
+- The same article has a different address on SAPO. So the duplicate check must also compare the newspaper and the title, not only the address.
+- Not checked yet: if SAPO's `robots.txt` allows our scraper, how complete its news is, and how late it arrives.
+
 ### Middleware
 
 Middleware should be a pseudo-backend/scheduler/orchestrator that should receive a batch of news articles and feed them to the data normalizer (Scala app).
