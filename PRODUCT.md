@@ -10,6 +10,8 @@ Collect headlines from Portuguese sports newspapers into one local, searchable l
 
 Premium articles are not readable on the application. Titles will be fetched, but no content will be shown.
 
+Every article, free or premium, opens on the newspaper's site.
+
 ## User
 
 The owner, for personal and learning use. 

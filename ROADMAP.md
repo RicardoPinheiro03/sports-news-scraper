@@ -77,6 +77,6 @@ Depends on: T09
 ## Later
 
 - Second source.
-- Read-only web page or API.
+- PWA with a private, read-only way to get the data. Then an Android app.
 - Grouping of similar stories.
 - Search with embeddings.

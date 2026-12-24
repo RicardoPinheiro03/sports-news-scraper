@@ -5,9 +5,9 @@ Status: proposed. No code exists yet.
 ## Flow
 
 ```text
-scheduler -> CLI -> pipeline -> source adapter -> fetcher -> site
+scheduler -> CLI -> pipeline -> fetcher -> site
                        |
-                       +-> validate -> deduplicate -> SQLite
+                       +-> source adapter -> validate -> deduplicate -> SQLite
 ```
 
 One process, one run, then exit. The scheduler is outside the application.
@@ -32,7 +32,7 @@ tests/
 
 ## Module rules
 
-- An adapter turns raw content into `Article` objects. It does no network or database work.
+- An adapter lists the addresses to read and turns raw content into `Article` objects. It does no network or database work.
 - Only `fetcher.py` sends HTTP requests.
 - Only `storage.py` contains SQL.
 - `pipeline.py` does not know the details of any newspaper.
@@ -47,6 +47,7 @@ tests/
 | `url` | text | Canonical URL, unique |
 | `title` | text | Original Portuguese text |
 | `section` | text or null | For example, football |
+| `is_premium` | true, false or null | Null when the source does not show it |
 | `published_at` | UTC time or null | Null when the source has no time |
 | `first_seen_at` | UTC time | Set once |
 | `last_seen_at` | UTC time | Updated on each run |
@@ -77,3 +78,4 @@ Save with an upsert on `url`. If the title changed, update it and keep `first_se
 | D5 | No Redis cache | There are no web clients to serve | A public API has measured slow reads |
 | D6 | External scheduler | The app stays simple and easy to test | Runs must react to events |
 | D7 | Metadata only | Lower copyright risk and less data | The owner gets permission |
+| D8 | Command line first, then a PWA, then an Android app | Prove that collecting works before building screens | Version 1 runs for seven days without manual repair |
