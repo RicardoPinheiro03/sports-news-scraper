@@ -193,6 +193,7 @@ class Scraper:
         clubs = [item for item in self._clubs.items() if not self._is_skipped(*item, report)]
         waiting = deque(item for item in clubs if item[1].due)
         others = deque(item for item in clubs if not item[1].due)
+        all_due = not others
         first_error = report.error
         problems: list[ScraperError] = []
         broken: list[_ListPage] = []
@@ -229,8 +230,9 @@ class Scraper:
                 waiting.append(others.popleft())
         if problems and len(problems) == len(clubs):
             report.error = first_error  # The error below says the same.
-            if not broken:
+            if all_due or not broken:
                 raise problems[0]
+            # The extra reads found this out. Articles from the good pages before must not wait.
             _add_error(report, str(problems[0]))
         return self._mark_broken(broken, silent + len(problems), good)
 

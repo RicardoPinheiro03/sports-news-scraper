@@ -337,17 +337,36 @@ def test_more_clubs_are_read_until_as_many_work_as_fail(
     assert wait == 3600
 
 
-def test_a_waiting_article_is_sent_when_all_club_pages_break(
+def test_extra_reads_do_not_hold_back_a_waiting_article(
     scraper: Scraper, website: FakeWebsite, publisher: ListPublisher
 ) -> None:
     article = website.pages["/noticias/g-1"]
     website.pages["/noticias/g-1"] = httpx.Response(503)
     scraper.check()
-    website.pages |= dict.fromkeys((BENFICA, BRAGA, PORTO), BROKEN)
+    website.pages[PORTO] = BROKEN
+    scraper.check()
+    # Only Porto still has to be read. The extra reads show that all clubs are broken now.
+    website.pages |= dict.fromkeys((BENFICA, BRAGA), BROKEN)
     website.pages["/noticias/g-1"] = article
     report, wait = scraper.check()
     assert ("g-1", ("braga",)) in sent(publisher)
-    assert report.error is not None and wait > 300
+    assert report.error is not None and wait == 600
+
+
+@pytest.mark.parametrize("answer", [httpx.Response(404), BROKEN])
+def test_new_articles_do_not_wait_a_day_when_the_whole_website_breaks(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher, answer: httpx.Response
+) -> None:
+    good = dict(website.pages)
+    articles = [path for path in good if path.startswith("/noticias/")]
+    website.pages |= dict.fromkeys(articles, answer)
+    scraper.check()
+    website.pages |= dict.fromkeys(good, answer)
+    for _ in range(5):
+        scraper.check()
+    website.pages |= good
+    scraper.check()
+    assert {name for name, _ in sent(publisher)} == {"b-1", "g-1", "p-1"}
 
 
 def test_counting_the_pages_stops_when_the_website_is_down(
