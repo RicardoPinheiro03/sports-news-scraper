@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from lxml import etree, html
 from pydantic import ValidationError
 
-from sports_news.errors import BlockedError, ForbiddenUrlError, LayoutError
+from sports_news.errors import BlockedError, ForbiddenUrlError, LayoutError, ScraperError
 from sports_news.fetcher import Page
 from sports_news.models import Article, remove_control_characters
 from sports_news.sources import Source
@@ -25,7 +25,11 @@ _NOT_TEXT = (
 
 def parse_club_page(source: Source, page: Page, club_url: str) -> dict[str, str]:
     """The articles of one club on its page. `club_url` is the address in the club map."""
-    name = urlsplit(club_url).path.rstrip("/").rpartition("/")[2]
+    path = _path(club_url)
+    if _path(page.url) != path:
+        # The news on another page can be about other clubs.
+        raise _unreadable(page, None, f"{club_url} leads to another page: {page.url}")
+    name = path.rpartition("/")[2]
     return parse_list(source, page, f"/{name}/" if source.club_in_path else "")
 
 
@@ -35,7 +39,7 @@ def parse_list(source: Source, page: Page, path_part: str = "") -> dict[str, str
     tree = read_tree(page)
     for link in _xpath(tree, source.article_links):
         try:
-            url = clean_url(absolute_url(page.url, link.get("href", "")))
+            url = clean_url(absolute_url(page.url, link.get("href", "")), source.hosts)
         except ForbiddenUrlError:
             continue
         if not is_article(source, url) or path_part not in urlsplit(url).path:
@@ -44,13 +48,28 @@ def parse_list(source: Source, page: Page, path_part: str = "") -> dict[str, str
         title = " ".join(link.text_content().split())
         articles[url] = articles.get(url) or title
     if not articles:
-        # A CAPTCHA can come with the status 200. Look only at the text that a person sees,
-        # because normal pages can load a CAPTCHA script for a form.
-        etree.strip_elements(tree, "script", "style", with_tail=False)
-        if "captcha" in tree.text_content().lower():
-            raise BlockedError(f"{page.url} shows a CAPTCHA")
-        raise LayoutError(f"no articles on {page.url}")
+        raise _unreadable(page, tree, f"no articles on {page.url}")
     return articles
+
+
+def _path(url: str) -> str:
+    return urlsplit(clean_url(url)).path
+
+
+def _unreadable(page: Page, tree: html.HtmlElement | None, reason: str) -> ScraperError:
+    """The error for a page without the expected content: a CAPTCHA, or a changed layout."""
+    if re.search("captcha|challenge", urlsplit(page.url).path.lower()):
+        return BlockedError(f"{page.url} is a CAPTCHA")
+    # A CAPTCHA can come with the status 200. Look only at the text that a person sees,
+    # because normal pages can load a CAPTCHA script for a form.
+    if tree is None:
+        if not page.body.strip():
+            return LayoutError(reason)
+        tree = read_tree(page)
+    etree.strip_elements(tree, "script", "style", with_tail=False)
+    if "captcha" in tree.text_content().lower():
+        return BlockedError(f"{page.url} shows a CAPTCHA")
+    return LayoutError(reason)
 
 
 def is_article(source: Source, url: str) -> bool:
@@ -65,17 +84,15 @@ def parse_article(
 ) -> Article:
     """Read one article page. Only an article that says it is free keeps its text."""
     if not is_article(source, page.url):
-        if re.search("captcha|challenge", urlsplit(page.url).path.lower()):
-            raise BlockedError(f"{url} leads to a CAPTCHA")
-        raise LayoutError(f"{url} leads to a page that is not an article")
+        raise _unreadable(page, None, f"{url} leads to a page that is not an article")
     tree = read_tree(page)
     nodes = article_data(tree)
     if not nodes:
-        raise LayoutError(f"no article data on {url}")
+        raise _unreadable(page, tree, f"no article data on {url}")
     data = nodes[0]
     title = _text(data.get("headline")) or _meta(tree, "og:title")
     if not title:
-        raise LayoutError(f"no title on {url}")
+        raise _unreadable(page, tree, f"no title on {url}")
 
     premium = _is_premium(nodes[0], page_data(tree))
     content = None
@@ -150,17 +167,40 @@ def _items(data: object) -> Iterator[dict[str, Any]]:
 
 
 def _is_premium(article: dict[str, Any], nodes: list[dict[str, Any]]) -> bool | None:
-    """Free only when the article says so, and nothing else on the page says the opposite."""
-    parts = [part for node in nodes for part in (node, *_items(node.get("hasPart")))]
-    if any(_is_closed(part.get("isAccessibleForFree")) for part in parts):
+    """Free only when the article says so, and nothing else on the page says the opposite.
+
+    None means that we don't know. Then the text is not kept.
+    """
+    answers = [_is_free(value) for value in _all_values(nodes, "isAccessibleForFree")]
+    if False in answers:
         return True
-    return _is_closed(article.get("isAccessibleForFree"))
+    if None in answers or "isAccessibleForFree" not in article:
+        return None
+    return False
 
 
-def _is_closed(is_free: object) -> bool | None:
-    if isinstance(is_free, str):
-        is_free = {"true": True, "false": False}.get(is_free.strip().lower())
-    return not is_free if isinstance(is_free, bool) else None
+def _all_values(data: object, key: str) -> Iterator[object]:
+    """Each value of `key`, at any depth. No recursion, because a page can be very deep."""
+    waiting = [data]
+    while waiting:
+        item = waiting.pop()
+        if isinstance(item, dict):
+            if key in item:
+                yield item[key]
+            waiting.extend(item.values())
+        elif isinstance(item, list):
+            waiting.extend(item)
+
+
+def _is_free(value: object) -> bool | None:
+    """Read `true`, "True" or "https://schema.org/True". None means an unknown value."""
+    if isinstance(value, str):
+        word = re.sub(r"^(https?://(www\.)?schema\.org/|schema:)", "", value.strip().lower())
+        return {"true": True, "false": False}.get(word)
+    if isinstance(value, bool):
+        return value
+    # Some websites write 0 for "false". Any other number is not clear enough to keep a text.
+    return False if isinstance(value, int | float) and value == 0 else None
 
 
 def _text(value: object) -> str | None:

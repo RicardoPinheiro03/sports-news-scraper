@@ -62,6 +62,53 @@ def test_club_page_of_record_ignores_other_clubs() -> None:
 
 
 @ALL
+@pytest.mark.parametrize("final", ["/futebol", "/", "/futebol/porto-7"])
+def test_club_page_that_leads_to_another_page(name: str, final: str) -> None:
+    away = Page(f"https://www.{name}.pt{final}", fixture(name, "club"), "utf-8", {})
+    with pytest.raises(LayoutError, match="leads to another page"):
+        parse_club_page(SOURCES[name], away, CLUB_PAGES[name])
+
+
+@ALL
+def test_club_page_with_another_form_of_its_address(name: str) -> None:
+    source, url, body = SOURCES[name], CLUB_PAGES[name], fixture(name, "club")
+    short = url.replace("www.", "")
+    expected = parse_club_page(source, page(name, body), url)
+    for final, in_map in [(short, url), (url + "/", url), (url, short + "/"), (short, short)]:
+        assert parse_club_page(source, Page(final, body, "utf-8", {}), in_map) == expected
+
+
+@pytest.mark.parametrize(
+    ("url", "body"),
+    [
+        ("https://www.abola.pt/captcha", b""),
+        ("https://www.abola.pt/x", b"<p>Solve this CAPTCHA</p>"),
+    ],
+)
+def test_club_page_or_article_that_leads_to_a_captcha(url: str, body: bytes) -> None:
+    away = Page(url, body, "utf-8", {})
+    with pytest.raises(BlockedError):
+        parse_club_page(SOURCES["abola"], away, CLUB_PAGES["abola"])
+    with pytest.raises(BlockedError):
+        parse_article(SOURCES["abola"], away, ARTICLES["abola"], ["benfica"], NOW)
+
+
+def test_article_that_leads_to_an_empty_page() -> None:
+    away = Page("https://www.abola.pt/x", b"", "utf-8", {})
+    with pytest.raises(LayoutError):
+        parse_article(SOURCES["abola"], away, ARTICLES["abola"], ["benfica"], NOW)
+
+
+def test_links_with_both_hosts_are_one_article() -> None:
+    body = (
+        b'<main><a href="https://abola.pt/noticias/a-1/"><img></a>'
+        b'<a href="https://www.abola.pt/noticias/a-1">A</a></main>'
+    )
+    found = parse_list(SOURCES["abola"], page("abola", body))
+    assert found == {"https://www.abola.pt/noticias/a-1": "A"}
+
+
+@ALL
 @pytest.mark.parametrize("body", [b"<html><body><p>Novo desenho</p></body></html>", b""])
 def test_club_page_with_changed_layout(name: str, body: bytes) -> None:
     with pytest.raises(LayoutError):
@@ -152,6 +199,56 @@ def test_text_is_kept_only_when_nothing_says_premium(data: str, premium: bool | 
     assert (result.content_raw is not None) == (premium is False)
 
 
+FREE_ARTICLE = '"@type": "NewsArticle", "isAccessibleForFree": true'
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "false",
+        '"False"',
+        '" FALSE "',
+        '"https://schema.org/False"',
+        '"http://schema.org/False"',
+        '"http://www.schema.org/False"',
+        '"schema:False"',
+        "0",
+        "0.0",
+    ],
+)
+def test_each_form_of_false_is_premium(value: str) -> None:
+    closed = f'{{"@type": "NewsArticle", "isAccessibleForFree": {value}}}'
+    for data in (
+        closed,
+        f'{{{FREE_ARTICLE}, "hasPart": {{"isAccessibleForFree": {value}}}}}',
+        f'{{{FREE_ARTICLE}, "hasPart": [{{"hasPart": [{{"isAccessibleForFree": {value}}}]}}]}}',
+        f'[{{{FREE_ARTICLE}}}, {{"@type": "WebPage", "mainEntity": {closed}}}]',
+        f'{{"@graph": [{{{FREE_ARTICLE}}}, {{"@type": "WebPage", "mainEntity": [{closed}]}}]}}',
+    ):
+        result = article("abola", b'<meta property="og:title" content="T">' + with_data(data))
+        assert (result.is_premium, result.content_raw) == (True, None), data
+
+
+@pytest.mark.parametrize(
+    "value", ["true", '"True"', '"https://schema.org/True"', '"http://schema.org/True"']
+)
+def test_each_form_of_true_is_free(value: str) -> None:
+    data = f'{{"@type": "NewsArticle", "headline": "T", "isAccessibleForFree": {value}}}'
+    result = article("abola", with_data(data))
+    assert result.is_premium is False
+    assert result.content_raw is not None
+
+
+@pytest.mark.parametrize("value", ["null", '""', '"no"', "2", "[]", '{"@value": false}'])
+def test_an_unknown_value_means_no_text(value: str) -> None:
+    for data in (
+        f'{{"@type": "NewsArticle", "isAccessibleForFree": {value}}}',
+        f'{{{FREE_ARTICLE}, "hasPart": {{"isAccessibleForFree": {value}}}}}',
+    ):
+        result = article("abola", b'<meta property="og:title" content="T">' + with_data(data))
+        assert (result.is_premium, result.content_raw) == (None, None), data
+
+
 @pytest.mark.parametrize(
     "extra",
     [
@@ -184,6 +281,19 @@ def test_page_with_a_captcha_is_a_block() -> None:
     away = Page("https://www.abola.pt/captcha", b"", "utf-8", {})
     with pytest.raises(BlockedError):
         parse_article(SOURCES["abola"], away, ARTICLES["abola"], ["benfica"], NOW)
+
+
+@ALL
+def test_a_captcha_on_the_address_of_an_article_is_a_block(name: str) -> None:
+    with pytest.raises(BlockedError):
+        article(name, b"<title>Um momento</title><p>Solve this CAPTCHA</p>")
+
+
+@ALL
+def test_an_article_can_mention_a_captcha(name: str) -> None:
+    body = fixture(name, "article").replace(b"A equipa da Luz", b"O CAPTCHA da Luz")
+    result = article(name, body)
+    assert result.content_raw is not None and "CAPTCHA" in result.content_raw
 
 
 def test_a_captcha_script_for_a_form_is_not_a_block() -> None:

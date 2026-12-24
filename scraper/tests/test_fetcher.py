@@ -10,6 +10,7 @@ from sports_news.errors import (
     FetchError,
     ForbiddenUrlError,
     RateLimitedError,
+    RobotsError,
     SourceNotApprovedError,
     TemporaryError,
 )
@@ -78,6 +79,68 @@ def test_reads_no_page_when_robots_fails(fetcher: Fetcher, website: FakeWebsite)
     with pytest.raises(FetchError):
         fetcher.get(URL)
     assert set(website.paths()) == {"/robots.txt"}
+
+
+HTML = "<!DOCTYPE html><html><body>User-agent: *</body></html>"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(400),
+        httpx.Response(302, headers={"Location": "/robots.txt"}),
+        httpx.Response(302, headers={"Location": "https://example.com/robots.txt"}),
+        httpx.Response(200, headers={"Content-Encoding": "br"}),
+        httpx.Response(200, html=HTML),
+        httpx.Response(200, text="\ufeff\n" + HTML),
+        httpx.Response(200, html="Bem-vindo"),
+    ],
+    ids=["status", "redirects", "other host", "encoding", "html", "html as text", "no tags"],
+)
+def test_reads_no_page_when_robots_is_unreadable(
+    fetcher: Fetcher, website: FakeWebsite, answer: httpx.Response
+) -> None:
+    website.pages["/robots.txt"] = answer
+    website.pages["/a"] = httpx.Response(200)
+    with pytest.raises(RobotsError):
+        fetcher.get(URL)
+    assert set(website.paths()) == {"/robots.txt"}
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [(403, BlockedError), (429, RateLimitedError), (503, TemporaryError)],
+)
+def test_robots_keeps_the_errors_that_have_their_own_rule(
+    fetcher: Fetcher, website: FakeWebsite, status: int, error: type[FetchError]
+) -> None:
+    website.pages["/robots.txt"] = httpx.Response(status)
+    with pytest.raises(error):
+        fetcher.get(URL)
+
+
+def test_robots_rules_with_the_type_html_are_used(fetcher: Fetcher, website: FakeWebsite) -> None:
+    website.pages["/robots.txt"] = httpx.Response(200, html="User-agent: *\nDisallow: /admin\n")
+    website.pages["/a"] = httpx.Response(200)
+    assert fetcher.get(URL) is not None
+    with pytest.raises(ForbiddenUrlError):
+        fetcher.get("https://www.abola.pt/admin")
+
+
+@pytest.mark.parametrize(
+    ("start", "end"), [("www.abola.pt", "abola.pt"), ("abola.pt", "www.abola.pt")]
+)
+def test_follows_a_redirect_between_the_two_hosts(
+    fetcher: Fetcher, website: FakeWebsite, start: str, end: str
+) -> None:
+    def page(request: httpx.Request) -> httpx.Response:
+        if request.url.host == start:
+            return httpx.Response(301, headers={"Location": f"https://{end}/a"})
+        return httpx.Response(200)
+
+    website.pages["/a"] = page
+    found = fetcher.get(f"https://{start}/a")
+    assert found is not None and found.url == f"https://{end}/a"
 
 
 @pytest.mark.parametrize("problem", [httpx.Response(503), httpx.ReadTimeout("slow")])

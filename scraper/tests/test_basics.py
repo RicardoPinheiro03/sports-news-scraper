@@ -30,6 +30,25 @@ def test_clean_url(url: str, expected: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "url",
+    [
+        "https://abola.pt/noticias/a-1/",
+        "https://ABOLA.pt/noticias/a-1?ref=x",
+        "https://www.abola.pt/noticias/a-1/#topo",
+        "https://www.abola.pt/noticias/a-1",
+    ],
+)
+def test_one_article_has_one_clean_address(url: str) -> None:
+    assert clean_url(url, SOURCES["abola"].hosts) == "https://www.abola.pt/noticias/a-1"
+
+
+def test_clean_url_keeps_other_hosts_and_the_first_page() -> None:
+    hosts = SOURCES["abola"].hosts
+    assert clean_url("https://example.com/a/", hosts) == "https://example.com/a"
+    assert clean_url("https://abola.pt/", hosts) == "https://www.abola.pt/"
+
+
+@pytest.mark.parametrize(
     ("local", "utc_hour"), [("2026-07-01T21:30:00", 20), ("2026-12-01T21:30:00", 21)]
 )
 def test_time_without_offset_is_lisbon_time(local: str, utc_hour: int) -> None:
@@ -92,6 +111,14 @@ def test_robots_with_many_wildcards_is_fast() -> None:
 def test_robots_rules_for_our_name_win() -> None:
     text = "User-agent: *\nDisallow:\n\nUser-agent: Sports-News-Scraper\nDisallow: /\n"
     assert not Robots(text, "sports-news-scraper").allows("https://a.pt/")
+
+
+@pytest.mark.parametrize("name", ["sports-news-scraper/0.1", "Sports-News-Scraper / 2"])
+def test_robots_ignores_the_version_in_a_name(name: str) -> None:
+    text = f"User-agent: *\nDisallow:\n\nUser-agent: {name}\nDisallow: /\n"
+    assert not Robots(text, "sports-news-scraper").allows("https://a.pt/")
+    assert not Robots(text, "sports-news-scraper/0.1").allows("https://a.pt/")
+    assert Robots(text, "sports-news").allows("https://a.pt/")
 
 
 def test_registry_agrees_with_sources_document() -> None:
