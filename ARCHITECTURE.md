@@ -143,17 +143,18 @@ Refined version, proposed by Claude and still under discussion:
  scrapers
     |
     v
- [ queue: raw ]
-    |
+ [ RabbitMQ: raw ] ----> [ RabbitMQ: failed ]
+    |                      unreadable messages
     v
- +---------------------------+     [ queue: to clean ]     +--------------+
- |  Middleware (Go)          |---------------------------->|  Normalizer  |
- |                           |                             |  (Scala)     |
- |  1. save the raw news     |<----------------------------|  cleans text |
- |  2. skip known links      |     [ queue: clean ]        |  only        |
- |  3. check for the same    |                             +--------------+
+ +---------------------------+
+ |  Middleware (Go)          |                +--------------+
+ |                           |   gRPC call    |  Normalizer  |
+ |  1. skip known links      |--------------->|  (Scala)     |
+ |  2. save the raw news     |                |  cleans text |
+ |  3. call the normalizer   |<---------------|  only        |
+ |  4. check for the same    |   clean news   +--------------+
  |     news from SAPO        |
- |  4. save the clean news   |----> [ queue: failed ]
+ |  5. save the clean news   |
  +---------------------------+
     |                   |
     | first             | then
@@ -164,6 +165,13 @@ Refined version, proposed by Claude and still under discussion:
               v
         [ PWA backend ]
 ```
+
+#### How the middleware calls the normalizer
+
+- They use gRPC. One shared `.proto` file describes the messages for Go and Scala.
+- The middleware saves the raw news in PostgreSQL before the call. If the normalizer is down, no news is lost.
+- Every call has a time limit. After a failed call, the news stays marked as "not cleaned", and the middleware tries again later.
+- RabbitMQ is only between the scrapers and the middleware.
 
 #### Normalizer
 
