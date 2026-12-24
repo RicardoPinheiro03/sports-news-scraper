@@ -109,7 +109,12 @@ Middleware should also redirect the cleaned out messages to either Redis or a da
 
 Should be a Go application for performance.
 
-Duplicates are handled by the middleware or by the normalizer, not by the scraper. Which of the two is still open.
+#### Duplicates
+
+The middleware removes duplicates. The scraper and the normalizer do not.
+
+- **Same link:** skip it before the normalizer. If it comes from another club page, add that club as a tag. If the title changed, update it and clean it again.
+- **Same news from SAPO:** after the normalizer, compare the newspaper and the clean title with recent news. If they match, keep one article, with the link to the newspaper's own site when we have it.
 
 #### Middleware drawings
 
