@@ -31,7 +31,6 @@ Depends on: T02
 - Each website has its XPath rules and its Benfica page in the club map.
 - Each reader has the three parser tests from `AGENTS.md`.
 - Premium articles have a title and no text.
-- Open: the XPath rules exist, but nobody has checked them on a real page yet.
 
 ### [ ] T05 Check loop and RabbitMQ
 Depends on: T03, T04

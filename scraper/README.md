@@ -18,8 +18,6 @@ uv run sports-news layout abola  # show where links and text are, to fix the XPa
 uv run sports-news run abola     # check again every 5 minutes, slower at night
 ```
 
-The XPath rules are not checked on real pages yet, so the first real check can fail or miss news.
-
 Each new article is one line of JSON in the output. Logs go to the error output.
 
 | Website | Name | State |

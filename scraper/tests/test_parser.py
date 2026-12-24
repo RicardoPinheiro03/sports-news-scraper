@@ -52,6 +52,7 @@ def test_free_article(name: str) -> None:
     assert result.content_raw is not None
     assert "<p>A equipa da Luz começou bem.</p>" in result.content_raw
     assert "<blockquote>Não foi fácil.</blockquote>" in result.content_raw
+    assert "Outra notícia" not in result.content_raw
     assert "<img" not in result.content_raw and "<script" not in result.content_raw
 
 
@@ -76,7 +77,7 @@ def test_article_without_optional_fields(name: str) -> None:
 def test_article_with_changed_layout(name: str) -> None:
     with pytest.raises(LayoutError, match="no title"):
         article(name, b"<html><body><article>Texto</article></body></html>")
-    without_text = fixture(name, "article").replace(b"article>", b"section>")
+    without_text = fixture(name, "article").replace(b"<section", b"<div")
     with pytest.raises(LayoutError, match="no text"):
         article(name, without_text)
 
@@ -92,5 +93,5 @@ def test_layout_shows_the_structure_but_no_text(name: str) -> None:
     links = "\n".join(describe_links(source, page(name, fixture(name, "club"))))
     assert "links used: main > div > h2 > a" in links
     text = "\n".join(describe_text(source, page(name, fixture(name, "article"))))
-    assert "found by the rule: article" in text
+    assert "found by the rule: " in text
     assert "Benfica" not in links + text and "Luz" not in links + text

@@ -20,12 +20,16 @@ def describe_links(source: Source, page: Page) -> Iterator[str]:
     tree = read_tree(page)
     chosen = set(tree.xpath(source.article_links))
     places: Counter[tuple[str, bool]] = Counter()
+    others: Counter[str] = Counter()
     for link in tree.iter("a"):
         path = urlsplit(urljoin(page.url, link.get("href", ""))).path.rstrip("/")
         if re.fullmatch(source.article_path, path):
             places[(_place(link), link in chosen)] += 1
+        else:
+            others["/".join(path.split("/")[:2]) or "/"] += 1
     for (place, used), count in places.items():
         yield f"{count:4} links {'used' if used else 'not used'}: {place}"
+    yield "other links: " + ", ".join(f"{path} {count}" for path, count in others.most_common(15))
 
 
 def describe_text(source: Source, page: Page) -> Iterator[str]:

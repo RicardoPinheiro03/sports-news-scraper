@@ -18,7 +18,10 @@ SEEN = datetime(2026, 7, 1, tzinfo=UTC)
     ("url", "expected"),
     [
         ("https://WWW.abola.pt/Noticias/a-1", "https://www.abola.pt/Noticias/a-1"),
-        ("https://a.pt/x?utm_source=b&id=3&fbclid=9&gclid=8#topo", "https://a.pt/x?id=3"),
+        (
+            "https://a.pt/x?utm_source=b&id=3&fbclid=9&gclid=8&ref=Benfica_Lista#topo",
+            "https://a.pt/x?id=3",
+        ),
     ],
 )
 def test_clean_url(url: str, expected: str) -> None:

@@ -26,8 +26,8 @@ class Source:
     """XPath: the element that holds the text of an article."""
 
 
-# The XPath rules below were written without seeing a real page. Check them in the first live run,
-# above all that `article_links` does not take links from side columns with news of other clubs.
+# Checked on the real pages on 2026-12-24. When a layout changes, `sports-news layout` helps to
+# find the new rules.
 SOURCES: Mapping[str, Source] = {
     source.name: source
     for source in (
@@ -39,7 +39,7 @@ SOURCES: Mapping[str, Source] = {
             clubs={"benfica": "https://www.abola.pt/futebol/benfica-450"},
             article_links="//main//a[@href]",
             article_path=r"/noticias/[^/]+-\d+",
-            content="//article",
+            content="//section[@id='article_body']",
         ),
         Source(
             name="record",
@@ -49,9 +49,10 @@ SOURCES: Mapping[str, Source] = {
             clubs={
                 "benfica": "https://www.record.pt/futebol/futebol-nacional/liga-betclic/benfica"
             },
-            article_links="//a[@href]",
+            # The premium badge is also a link to the article, but it has no title.
+            article_links="//a[@href and not(contains(@class, 'logo-premium'))]",
             article_path=r"/.+/benfica/detalhe/[^/]+",
-            content="//article",
+            content="//main//section[contains(@class, 'news-content')]",
         ),
     )
 }

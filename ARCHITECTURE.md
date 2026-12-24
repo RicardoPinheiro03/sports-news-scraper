@@ -386,7 +386,7 @@ When a newspaper changes an article, we keep only the newest version:
 - If the raw hash is the same as before, nothing else happens.
 - The row points only to the new text, and the PWA shows only that. The old text stays in the article storage until we decide the retention policy.
 
-Clean address: lowercase host, no fragment, no tracking parameters (`utm_*`, `fbclid`, `gclid`).
+Clean address: lowercase host, no fragment, no tracking parameters (`utm_*`, `fbclid`, `gclid`, `ref`).
 
 ## Failure rules
 

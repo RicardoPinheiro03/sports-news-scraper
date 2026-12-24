@@ -2,7 +2,8 @@
 
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-_TRACKING = {"fbclid", "gclid"}
+# Record adds `ref`, with the place on the page where the link was.
+_TRACKING = {"fbclid", "gclid", "ref"}
 
 
 def clean_url(url: str) -> str:
