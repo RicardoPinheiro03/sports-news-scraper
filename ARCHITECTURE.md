@@ -113,7 +113,7 @@ Should be a Go application for performance.
 
 The middleware removes duplicates. The scraper and the normalizer do not.
 
-- **Same link:** skip it before the normalizer. If it comes from another club page, add that club as a tag. If the title changed, update it and clean it again.
+- **Same link:** skip it before the normalizer. If it comes from another club page, add that club as a tag. If the article changed, replace it and clean it again.
 - **Same news from SAPO:** after the normalizer, compare the newspaper and the clean title with recent news. If they match, keep one article, with the link to the newspaper's own site when we have it.
 
 #### Middleware drawings
@@ -337,6 +337,13 @@ Proposed by Claude and still under discussion. All tables are in PostgreSQL. The
 `clubs` has the name of each club. `article_clubs` connects articles and clubs, so a derby can have two.
 
 `checks`: website, start, end, found, new, failed, error message. The scraper sends this report through RabbitMQ after each check, and the middleware saves it. The PWA uses it to show "last updated at".
+
+When a newspaper changes an article, we keep only the newest version:
+
+- The scraper reads an article again only when the website's list shows a new title or a new time.
+- The new text replaces the old text, and `updated_at` changes. `first_seen_at` stays the same.
+- If the raw hash is the same as before, nothing else happens.
+- The old text is deleted from the article storage after the row points to the new text.
 
 Clean address: lowercase host, no fragment, no tracking parameters (`utm_*`, `fbclid`, `gclid`).
 
