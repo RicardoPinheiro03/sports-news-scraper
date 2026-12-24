@@ -54,6 +54,29 @@ describe('useLists', () => {
     expect(noClubs.result.current.clubs).toEqual([]);
   });
 
+  it('keeps the names when a new API does not give them', async () => {
+    const { result, rerender } = renderHook((api: NewsApi) => useLists(api), {
+      initialProps: fakeApi(),
+    });
+    await waitFor(() => expect(result.current.leagues).toEqual(LEAGUES));
+    const broken = vi.fn(async () => Promise.reject(new NewsApiError('broken')));
+    rerender(fakeApi({ listLeagues: broken, listClubs: broken }));
+    await act(async () => undefined);
+    expect(broken).toHaveBeenCalledTimes(2);
+    expect(result.current).toEqual({ leagues: LEAGUES, clubs: [{ id: 'braga', name: 'Braga' }] });
+  });
+
+  it('waits again for the leagues of a new API after a failure', async () => {
+    const broken = async () => Promise.reject(new NewsApiError('broken'));
+    const { result, rerender } = renderHook((api: NewsApi) => useLists(api), {
+      initialProps: fakeApi({ listLeagues: broken }),
+    });
+    await waitFor(() => expect(result.current.leagues).toEqual([]));
+    rerender(fakeApi());
+    expect(result.current.leagues).toBeNull();
+    await waitFor(() => expect(result.current.leagues).toEqual(LEAGUES));
+  });
+
   it('stops the requests when the page closes', async () => {
     const forever = () => new Promise<Named[]>(() => undefined);
     const listLeagues = vi.fn<NewsApi['listLeagues']>(forever);

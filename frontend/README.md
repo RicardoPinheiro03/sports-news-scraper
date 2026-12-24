@@ -13,6 +13,10 @@ npm ci
 npm run dev
 ```
 
+## Browsers
+
+The app needs Safari 17.5 or newer, also on an iPhone, because of the colours for light and dark mode (`light-dark()`) and `AbortSignal.any`.
+
 ## Checks
 
 ```bash
@@ -51,7 +55,9 @@ The API is described in `contracts/api/openapi.yaml`. That file comes with the p
 - An address with a league, such as `/?liga=primeira-liga`, waits for the list of leagues. An unknown league shows all news.
 - Sign-out sends the value of the cookie `XSRF-TOKEN` in the header `X-XSRF-TOKEN`, so JavaScript must be able to read that cookie. Then the app opens `redirectTo` from the answer.
 - After a sign-in that did not work, the backend opens `/?signin=failed`.
-- When the session ends while the app is open, the feed asks for a sign-in, but the header shows the name until a reload.
+- After any 401, the header shows "Entrar". When `/api/v1/me` fails in another way, it shows "Tentar de novo", because the user may still be signed in.
+- After a sign-out, the news of the user leave the page at once.
+- Open point: when the session has already ended, "Sair" gets a 401 without `redirectTo`. The user is then signed out of the app, but not of Keycloak, so the next "Entrar" may not ask for a password.
 
 The app does not use these parts of the API yet: live news (`/api/v1/articles/live`), the time of the last check (`/api/v1/websites`), and the search, dates and newspaper filter of the feed.
 

@@ -1,8 +1,10 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { useAccount } from '../account';
 import type { SessionApi, User } from '../api/session';
 import { NewsApiError } from '../api/types';
+import { fakeApi } from '../test/articles';
 import { Account } from './Account';
 
 const LOGOUT = 'https://id.example/logout';
@@ -11,16 +13,27 @@ const fakeMe = (user: User | null = { name: 'Ana' }) =>
   vi.fn<SessionApi['getMe']>().mockResolvedValue(user);
 const fakeSignOut = () => vi.fn<SessionApi['signOut']>().mockResolvedValue(LOGOUT);
 
+interface HeaderProps {
+  signInUrl: string | null;
+  session: SessionApi | null;
+  openPage: (address: string) => void;
+  onNotice: (text: string | null) => void;
+}
+
+const newsApi = fakeApi();
+
+/** The account as the app uses it. */
+function Header({ signInUrl, session, openPage, onNotice }: HeaderProps) {
+  const account = useAccount({ newsApi, session, openPage, onNotice });
+  return <Account signInUrl={signInUrl} account={account} onNotice={onNotice} />;
+}
+
 function show(getMe = fakeMe(), signOut = fakeSignOut()) {
   const openPage = vi.fn<(address: string) => void>();
   const onNotice = vi.fn<(text: string | null) => void>();
+  const session = { getMe, signOut };
   const view = render(
-    <Account
-      signInUrl="/sign-in"
-      session={{ getMe, signOut }}
-      openPage={openPage}
-      onNotice={onNotice}
-    />,
+    <Header signInUrl="/sign-in" session={session} openPage={openPage} onNotice={onNotice} />,
   );
   return { ...view, getMe, signOut, openPage, onNotice };
 }
@@ -50,8 +63,35 @@ describe('Account', () => {
     expect(await signInLink()).toHaveAttribute('href', '/sign-in');
   });
 
-  it('shows "Entrar" when the backend fails', async () => {
-    show(fakeMe().mockRejectedValue(new NewsApiError('broken')));
+  it('does not say that the user is signed out when the backend fails, and can ask again', async () => {
+    let answer: (user: User) => void = () => undefined;
+    const getMe = fakeMe()
+      .mockRejectedValueOnce(new NewsApiError('broken'))
+      .mockRejectedValueOnce(new NewsApiError('still broken'))
+      .mockImplementationOnce(async () => new Promise<User>((resolve) => (answer = resolve)));
+    show(getMe);
+    const retry = await screen.findByRole('button', {
+      name: /^Tentar de novo\s*carregar a conta$/,
+    });
+    expect(screen.queryByText('Entrar')).toBeNull();
+
+    await userEvent.click(retry);
+    await waitFor(() => expect(retry).toHaveAttribute('aria-disabled', 'false'));
+    expect(screen.queryByText('Entrar')).toBeNull();
+
+    await userEvent.dblClick(retry);
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    expect(retry).toHaveFocus();
+    expect(getMe).toHaveBeenCalledTimes(3);
+    await act(async () => answer({ name: 'Ana' }));
+    expect(screen.getByText('Ana')).toBeVisible();
+    expect(await signOutButton()).toHaveAttribute('aria-disabled', 'false');
+    expect(retry).not.toBeInTheDocument();
+  });
+
+  it('shows "Entrar" when the answer after a failure is a 401', async () => {
+    show(fakeMe(null).mockRejectedValueOnce(new NewsApiError('broken')));
+    await userEvent.click(await screen.findByRole('button', { name: /Tentar de novo/ }));
     expect(await signInLink()).toBeVisible();
   });
 
@@ -141,7 +181,7 @@ describe('Account', () => {
   it('keeps the message of the demo, which has no backend', async () => {
     const onNotice = vi.fn<(text: string | null) => void>();
     render(
-      <Account signInUrl={null} session={null} openPage={() => undefined} onNotice={onNotice} />,
+      <Header signInUrl={null} session={null} openPage={() => undefined} onNotice={onNotice} />,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Entrar' }));
     expect(onNotice).toHaveBeenCalledWith(

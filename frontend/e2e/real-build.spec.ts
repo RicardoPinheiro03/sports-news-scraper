@@ -30,6 +30,7 @@ async function fakeNews(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/me', (route) => route.fulfill({ json: { name: 'Ana' } }));
   await page.route(LEAGUES, (route) =>
     route.fulfill({
       json: { leagues: [{ id: 'primeira-liga', name: 'Primeira Liga', clubs: ['braga'] }] },
@@ -130,6 +131,27 @@ test('breaks a long newspaper or club name on a narrow screen', async ({ page })
   );
   expect(overflow).toBe(0);
 });
+
+for (const width of [320, 800]) {
+  test(`breaks a long league name on a screen that is ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    const name = 'Supercompetição'.repeat(6);
+    await fakeNews(page);
+    await page.route(LEAGUES, (route) =>
+      route.fulfill({ json: { leagues: [{ id: 'longa', name, clubs: [] }] } }),
+    );
+    await page.goto('/?liga=longa');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+    await expect(page.getByRole('article')).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(0);
+    const link = page.getByRole('link', { name });
+    await expect(link).toBeInViewport({ ratio: 1 });
+    expect(await link.evaluate((entry) => entry.scrollWidth - entry.clientWidth)).toBe(0);
+  });
+}
 
 test('takes the leagues and the club names from the API', async ({ page }) => {
   const asked = await fakeNews(page);

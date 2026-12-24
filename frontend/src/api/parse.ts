@@ -62,7 +62,8 @@ export function parseArticlePage(value: unknown): ArticlePage {
   };
 }
 
-function contentPart(value: unknown): ContentPart {
+/** Null for an empty list, which has nothing to show. */
+function contentPart(value: unknown): ContentPart | null {
   const raw = object(value, 'content');
   const { type } = raw;
   if (type === 'paragraph' || type === 'subheading' || type === 'quote') {
@@ -71,12 +72,12 @@ function contentPart(value: unknown): ContentPart {
   if (type === 'list') {
     const items = list(raw.items, 'content items').map((item) => text(item, 'content items'));
     const ordered = typeof raw.ordered === 'boolean' ? raw.ordered : fail('content ordered');
-    return items.length > 0 ? { type, ordered, items } : fail('content items');
+    return items.length > 0 ? { type, ordered, items } : null;
   }
   return fail('content type');
 }
 
-/** Check one article with its text. An unknown part is an error, never left out. */
+/** Check one article with its text. An unknown part is an error, never left out. `content` can be empty. */
 export function parseFullArticle(value: unknown): FullArticle {
   const article = parseArticle(value);
   const raw = object(value, 'article');
@@ -85,8 +86,9 @@ export function parseFullArticle(value: unknown): FullArticle {
     if (raw.content !== null) list(raw.content, 'content');
     return { ...article, content: null };
   }
-  const content = list(raw.content, 'content').map(contentPart);
-  if (content.length === 0) fail('content');
+  const content = list(raw.content, 'content')
+    .map(contentPart)
+    .filter((part) => part !== null);
   return { ...article, content };
 }
 

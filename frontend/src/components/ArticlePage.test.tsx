@@ -122,6 +122,16 @@ describe('ArticlePage', () => {
     expect(original()).toBeVisible();
   });
 
+  it.each([true, false, null])(
+    'says when an article for the app has an empty text (isPremium %s)',
+    async (isPremium) => {
+      show(fakeGet().mockResolvedValue(full({ isPremium, opensIn: 'app', content: [] })));
+      expect(await screen.findByText(/Não temos o texto desta notícia/)).toBeVisible();
+      expect(original()).toHaveAttribute('href', 'https://www.record.pt/teste');
+      expect(screen.queryByRole('button')).toBeNull();
+    },
+  );
+
   it('does not open an unsafe link', async () => {
     show(fakeGet().mockResolvedValue(full({ url: 'javascript:alert(1)' })));
     expect(await screen.findByText('Ligação indisponível')).toBeVisible();

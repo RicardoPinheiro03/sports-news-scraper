@@ -16,6 +16,15 @@ function placeEntries(left: number) {
 
 const row = () => screen.getByRole('link', { name: 'Liga Europa' }).closest('ul');
 
+/** The browser decides if a focus is visible: yes for the keyboard, no for the mouse. */
+function focus(link: HTMLElement, visible: boolean) {
+  const matches = link.matches.bind(link);
+  vi.spyOn(link, 'matches').mockImplementation((selector) =>
+    selector === ':focus-visible' ? visible : matches(selector),
+  );
+  fireEvent.focus(link);
+}
+
 describe('menu', () => {
   it.each(['ctrlKey', 'metaKey', 'shiftKey', 'altKey'])(
     'leaves a click with %s to the browser',
@@ -77,6 +86,26 @@ describe('menu', () => {
     clubs.scrollLeft = 0;
     rerender(menu(LEAGUES));
     expect(clubs.scrollLeft).toBe(0);
+  });
+
+  it('scrolls the row to an entry that gets the focus from the keyboard', () => {
+    render(<Menu leagues={LEAGUES} selected={ALL} onSelect={vi.fn()} />);
+    placeEntries(500);
+    const link = screen.getByRole('link', { name: 'Liga Europa' });
+    const clubs = screen.getByRole('link', { name: 'Benfica' }).closest('ul');
+    const before = clubs?.scrollLeft;
+    focus(link, true);
+    expect(row()?.scrollLeft).toBe(340);
+    // The other row stays where it was.
+    expect(clubs?.scrollLeft).toBe(before);
+  });
+
+  it('leaves the row under a pressed mouse button', () => {
+    render(<Menu leagues={LEAGUES} selected={ALL} onSelect={vi.fn()} />);
+    placeEntries(500);
+    const link = screen.getByRole('link', { name: 'Liga Europa' });
+    focus(link, false);
+    expect(row()?.scrollLeft).toBe(0);
   });
 
   it.each([

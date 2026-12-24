@@ -25,7 +25,7 @@ function field(value: unknown, name: string): string {
 
 /** Plain `http` is only for a Keycloak on the computer of a developer. */
 function safeRedirect(value: string): string {
-  // `URL.parse` is shorter, but Safari 17 does not have it.
+  // `URL.parse` is shorter, but Safari 17.5, the oldest one that works, does not have it.
   const url = URL.canParse(value) ? new URL(value) : null;
   const safe =
     url?.protocol === 'https:' || (url?.protocol === 'http:' && url.hostname === 'localhost');

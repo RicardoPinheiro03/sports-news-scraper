@@ -88,6 +88,25 @@ test('keeps the time off the title with a large font', async ({ page }) => {
   expect(gap).toBeGreaterThan(0);
 });
 
+test('shows a whole menu entry that gets the focus on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/');
+  await expect(page.getByRole('article')).toHaveCount(10);
+  const links = page.getByRole('navigation').getByRole('link');
+  const count = await links.count();
+  await links.first().focus();
+  const order = [...Array(count).keys()];
+  for (const [step, index] of [...order, ...order.reverse().slice(1)].entries()) {
+    if (step > 0) await page.keyboard.press(step < count ? 'Tab' : 'Shift+Tab');
+    await expect(links.nth(index)).toBeFocused();
+    const box = await links.nth(index).boundingBox();
+    if (!box) throw new Error('The entry is not on the page');
+    expect(box.x - OUTLINE).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width + OUTLINE).toBeLessThanOrEqual(390);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  }
+});
+
 test('shows the selected league on a phone without moving the page', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto('/?liga=liga-europa');
