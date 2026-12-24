@@ -1,0 +1,7 @@
+# Docker uses this file for normalizer/Dockerfile. Only what the build needs goes in.
+*
+!contracts/normalizer
+!normalizer/build.sbt
+!normalizer/project/build.properties
+!normalizer/project/plugins.sbt
+!normalizer/src/main
