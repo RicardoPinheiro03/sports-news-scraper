@@ -136,6 +136,15 @@ uv run pytest
 uv run sports-news --help
 ```
 
+For the middleware, in the `middleware/` folder. The tests need Docker.
+
+```bash
+docker compose -f compose.test.yaml up -d --wait
+go vet ./...
+golangci-lint run
+go test -race ./...
+```
+
 These are for the frontend. Run them in the `frontend/` folder.
 
 ```bash
@@ -151,6 +160,7 @@ npm run e2e -- --trace off
 ## Code rules
 
 - Scraper: Python 3.13 or newer, type hints on all functions, PEP 8 enforced by Ruff.
+- Middleware: Go, formatted with gofmt, checked by golangci-lint. After a change in `contracts/normalizer/`, run `middleware/generate.sh`.
 - Frontend: TypeScript in strict mode, checked by ESLint and formatted by Prettier. The only runtime dependencies are `react` and `react-dom`, unless the owner approves another one.
 - The other apps use the languages in `ARCHITECTURE.md`. Each one adds its own rules here when its first task starts.
 - Pass dependencies as arguments (HTTP client, clock, repository). No global state.

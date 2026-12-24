@@ -1,0 +1,78 @@
+// The call from the middleware (client) to the normalizer (server).
+//
+// One call cleans one article. The normalizer keeps no data, so the same call
+// can be sent again at any time.
+//
+// Errors (gRPC status codes):
+//   INVALID_ARGUMENT     The title is empty, or the text is over the size limit. Do not retry.
+//   FAILED_PRECONDITION  A free article has no content after cleaning. The page layout has
+//                        probably changed. Do not retry.
+//   UNAVAILABLE          The normalizer can't be reached. Retry. It does not count as a try.
+//   anything else        Retry, at most 5 tries. This includes DEADLINE_EXCEEDED.
+// The text of an error never contains text from the article.
+//
+// The server listens on port 50051 without TLS, inside the private network only. It also
+// serves the standard health check grpc.health.v1. A message has at most 4 MB.
+syntax = "proto3";
+
+package sportsnews.normalizer.v1;
+
+option go_package = "github.com/RicardoPinheiro03/sports-news-scraper/middleware/internal/normalizerpb;normalizerpb";
+option java_multiple_files = true;
+option java_package = "sportsnews.normalizer.v1";
+
+service NormalizerService {
+  rpc Normalize(NormalizeRequest) returns (NormalizeResponse);
+}
+
+message NormalizeRequest {
+  // Where the page was found, for example "abola". It selects the ad rules.
+  string website = 1;
+  // The title as the scraper read it.
+  string title_raw = 2;
+  // HTML of the article part of the page. Untrusted. Not set when the article has no text.
+  optional string content_raw = 3;
+  // Not set when the website does not show it.
+  optional bool is_premium = 4;
+}
+
+message NormalizeResponse {
+  // Clean title, as plain text. Never empty.
+  string title = 1;
+  // Clean text, in the order of the page. Empty when the request has no content_raw.
+  repeated Block blocks = 2;
+  repeated Warning warnings = 3;
+}
+
+// One part of the article. All text is plain text, never HTML.
+message Block {
+  oneof kind {
+    Paragraph paragraph = 1;
+    Subheading subheading = 2;
+    Quote quote = 3;
+    List list = 4;
+  }
+}
+
+message Paragraph {
+  string text = 1;
+}
+
+message Subheading {
+  string text = 1;
+}
+
+message Quote {
+  string text = 1;
+}
+
+message List {
+  repeated string items = 1;
+  bool ordered = 2;
+}
+
+enum Warning {
+  WARNING_UNSPECIFIED = 0;
+  // A letter was already lost in the raw text. The normalizer kept it and did not guess.
+  WARNING_LOST_CHARACTERS = 1;
+}
