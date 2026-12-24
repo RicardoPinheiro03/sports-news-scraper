@@ -1,0 +1,539 @@
+{
+  "realm": "sports-news",
+  "enabled": true,
+  "displayName": "Sports news",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "editUsernameAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "pt",
+    "en"
+  ],
+  "defaultLocale": "pt",
+  "localizationTexts": {
+    "en": {
+      "googleAccountUnknown": "This Google account has no access. Ask the owner of the app to add it.",
+      "passwordNotAllowed": "This account signs in with Google, not with a password."
+    },
+    "pt": {
+      "googleAccountUnknown": "Esta conta Google não tem acesso. Peça ao dono da aplicação para a adicionar.",
+      "passwordNotAllowed": "Esta conta entra com o Google, não com uma palavra-passe."
+    }
+  },
+  "passwordPolicy": "length(12) and notUsername and notEmail",
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "bruteForceStrategy": "MULTIPLE",
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "otpPolicyCodeReusable": false,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 43200,
+  "ssoSessionMaxLifespan": 604800,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "roles": {
+    "realm": [
+      {
+        "name": "default-roles-sports-news",
+        "description": "What every account may do. It must not include manage-account or manage-account-links.",
+        "composite": true,
+        "composites": {
+          "client": {
+            "account": [
+              "view-profile",
+              "view-applications"
+            ]
+          }
+        }
+      },
+      {
+        "name": "google-account",
+        "description": "Set by the first Google sign-in. An account with this role can't sign in with a password."
+      }
+    ],
+    "client": {
+      "account": [
+        {
+          "name": "view-profile",
+          "description": "See the own account"
+        },
+        {
+          "name": "manage-account",
+          "description": "Nobody has this role, because it also allows to link a Google account"
+        },
+        {
+          "name": "manage-account-links",
+          "description": "Nobody has this role, because it allows to link a Google account"
+        },
+        {
+          "name": "view-applications",
+          "description": "See which apps the account uses"
+        },
+        {
+          "name": "view-consent"
+        },
+        {
+          "name": "manage-consent"
+        },
+        {
+          "name": "view-groups"
+        },
+        {
+          "name": "delete-account"
+        }
+      ]
+    }
+  },
+  "clientScopeMappings": {
+    "account": [
+      {
+        "client": "account-console",
+        "roles": [
+          "view-profile",
+          "view-applications"
+        ]
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-sports-news"
+  },
+  "requiredActions": [
+    {
+      "alias": "CONFIGURE_TOTP",
+      "name": "Configure OTP",
+      "providerId": "CONFIGURE_TOTP",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 10,
+      "config": {
+        "add-recovery-codes": "true"
+      }
+    },
+    {
+      "alias": "UPDATE_PASSWORD",
+      "name": "Update Password",
+      "providerId": "UPDATE_PASSWORD",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 30,
+      "config": {}
+    },
+    {
+      "alias": "CONFIGURE_RECOVERY_AUTHN_CODES",
+      "name": "Recovery Authentication Codes",
+      "providerId": "CONFIGURE_RECOVERY_AUTHN_CODES",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 130,
+      "config": {}
+    },
+    {
+      "alias": "update_user_locale",
+      "name": "Update User Locale",
+      "providerId": "update_user_locale",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 1000,
+      "config": {}
+    }
+  ],
+  "authenticationFlows": [
+    {
+      "alias": "sports-news browser",
+      "description": "Password, then always a 2FA code. There is no cookie step, so every sign-in asks for both.",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-username-password-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10
+        },
+        {
+          "flowAlias": "browser - refuse Google accounts",
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 20
+        },
+        {
+          "flowAlias": "browser - 2FA",
+          "authenticatorFlow": true,
+          "requirement": "REQUIRED",
+          "priority": 30
+        }
+      ]
+    },
+    {
+      "alias": "browser - refuse Google accounts",
+      "description": "An account that uses Google can't use a password",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-user-role",
+          "authenticatorConfig": "is a Google account",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10
+        },
+        {
+          "authenticator": "deny-access-authenticator",
+          "authenticatorConfig": "password not allowed",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20
+        }
+      ]
+    },
+    {
+      "alias": "browser - 2FA",
+      "description": "Ask for a code, or set up the authenticator app when the account has none",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "flowAlias": "browser - code",
+          "authenticatorFlow": true,
+          "requirement": "ALTERNATIVE",
+          "priority": 10
+        },
+        {
+          "flowAlias": "browser - set up",
+          "authenticatorFlow": true,
+          "requirement": "ALTERNATIVE",
+          "priority": 20
+        }
+      ]
+    },
+    {
+      "alias": "browser - code",
+      "description": "A code from the authenticator app, or a recovery code",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10
+        },
+        {
+          "authenticator": "auth-recovery-authn-code-form",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 20
+        }
+      ]
+    },
+    {
+      "alias": "browser - set up",
+      "description": "The user must set up the authenticator app",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10
+        }
+      ]
+    },
+    {
+      "alias": "sports-news Google unknown",
+      "description": "A Google account that the owner did not add can't get in, and is never linked",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "deny-access-authenticator",
+          "authenticatorConfig": "Google account unknown",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10
+        }
+      ]
+    },
+    {
+      "alias": "sports-news after Google",
+      "description": "Always a 2FA code after the Google sign-in",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "flowAlias": "Google - code",
+          "authenticatorFlow": true,
+          "requirement": "ALTERNATIVE",
+          "priority": 10
+        },
+        {
+          "flowAlias": "Google - set up",
+          "authenticatorFlow": true,
+          "requirement": "ALTERNATIVE",
+          "priority": 20
+        }
+      ]
+    },
+    {
+      "alias": "Google - code",
+      "description": "A code from the authenticator app, or a recovery code",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10
+        },
+        {
+          "authenticator": "auth-recovery-authn-code-form",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 20
+        }
+      ]
+    },
+    {
+      "alias": "Google - set up",
+      "description": "The user must set up the authenticator app",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10
+        }
+      ]
+    },
+    {
+      "alias": "sports-news no direct grant",
+      "description": "No app can sign in by sending a password",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "deny-access-authenticator",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "is a Google account",
+      "config": {
+        "condUserRole": "google-account",
+        "negate": "false"
+      }
+    },
+    {
+      "alias": "password not allowed",
+      "config": {
+        "denyErrorMessage": "passwordNotAllowed"
+      }
+    },
+    {
+      "alias": "Google account unknown",
+      "config": {
+        "denyErrorMessage": "googleAccountUnknown"
+      }
+    }
+  ],
+  "browserFlow": "sports-news browser",
+  "directGrantFlow": "sports-news no direct grant",
+  "identityProviders": [
+    {
+      "alias": "google",
+      "displayName": "Google",
+      "providerId": "google",
+      "enabled": true,
+      "trustEmail": false,
+      "storeToken": false,
+      "linkOnly": false,
+      "firstBrokerLoginFlowAlias": "sports-news Google unknown",
+      "postBrokerLoginFlowAlias": "sports-news after Google",
+      "config": {
+        "clientId": "${GOOGLE_CLIENT_ID}",
+        "clientSecret": "${GOOGLE_CLIENT_SECRET}",
+        "syncMode": "IMPORT"
+      }
+    }
+  ],
+  "identityProviderMappers": [
+    {
+      "name": "mark as a Google account",
+      "identityProviderAlias": "google",
+      "identityProviderMapper": "oidc-hardcoded-role-idp-mapper",
+      "config": {
+        "syncMode": "FORCE",
+        "role": "google-account"
+      }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "account",
+      "name": "Account",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "rootUrl": "${authBaseUrl}",
+      "baseUrl": "/realms/sports-news/account/",
+      "redirectUris": [
+        "/realms/sports-news/account/*"
+      ],
+      "webOrigins": [],
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "basic",
+        "profile"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "account-console",
+      "name": "Account page",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "rootUrl": "${authBaseUrl}",
+      "baseUrl": "/realms/sports-news/account/",
+      "redirectUris": [
+        "/realms/sports-news/account/*"
+      ],
+      "webOrigins": [],
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "acr",
+        "basic",
+        "email",
+        "profile",
+        "roles",
+        "web-origins"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience resolve",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-resolve-mapper",
+          "config": {}
+        }
+      ]
+    },
+    {
+      "clientId": "sports-news-pwa",
+      "name": "Sports news",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KEYCLOAK_CLIENT_SECRET}",
+      "baseUrl": "${APP_URL}/",
+      "redirectUris": [
+        "${APP_URL}/login/oauth2/code/keycloak"
+      ],
+      "webOrigins": [],
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "basic",
+        "profile"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${APP_URL}/"
+      }
+    },
+    {
+      "clientId": "sports-news-android",
+      "name": "Sports news for Android",
+      "description": "Disabled until there is an Android app",
+      "enabled": false,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "redirectUris": [
+        "${ANDROID_REDIRECT_URL}"
+      ],
+      "webOrigins": [],
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "basic",
+        "profile"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience of the API",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "sports-news-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ]
+}

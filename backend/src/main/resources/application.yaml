@@ -6,8 +6,61 @@ spring:
       enabled: true
   main:
     banner-mode: "off"
+  session:
+    # Only until the sign-in is finished. A signed-in session lives as long as app.session.idle-timeout.
+    timeout: 30m
 
 server:
   shutdown: graceful
   # The frontend's web server passes on the original address.
   forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        # A browser accepts the prefix __Host- only from this exact address, with Secure and with path /.
+        name: __Host-SESSION
+        path: /
+        http-only: true
+        secure: true
+        same-site: lax
+        max-age: ${app.session.max-age}
+
+management:
+  server:
+    # A separate port, so that the health page can stay inside Docker.
+    port: 8081
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: true
+  health:
+    # The app still works partly without PostgreSQL, Redis or Keycloak, so they must not stop it.
+    defaults:
+      enabled: false
+    ping:
+      enabled: true
+
+app:
+  # The address of the app in the browser, without a slash at the end.
+  url: ${APP_URL:}
+  keycloak:
+    # The public address of the realm. It must be the same as the issuer in the tokens.
+    issuer: ${KEYCLOAK_ISSUER:}
+    # The address of the same realm for the backend itself. Empty means: the same as the issuer.
+    internal-url: ${KEYCLOAK_INTERNAL_URL:}
+    client-id: ${KEYCLOAK_CLIENT_ID:sports-news-pwa}
+    client-secret: ${KEYCLOAK_CLIENT_SECRET:}
+  session:
+    idle-timeout: 12h
+    max-age: 7d
+  # Not the Redis with the news. The backend never writes to that one.
+  session-redis:
+    host: ${SESSION_REDIS_HOST:}
+    port: ${SESSION_REDIS_PORT:6379}
+    password: ${SESSION_REDIS_PASSWORD:}
