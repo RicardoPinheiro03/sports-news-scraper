@@ -1,6 +1,7 @@
 """Checks one website again and again, and publishes the new articles of all its clubs."""
 
 import logging
+from collections import deque
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from itertools import zip_longest
@@ -190,24 +191,26 @@ class Scraper:
     def _read_club_pages(self, report: CheckReport) -> bool:
         """The result is False when so many pages fail that the whole website has a problem."""
         clubs = [item for item in self._clubs.items() if not self._is_skipped(*item, report)]
+        waiting = deque(item for item in clubs if item[1].due)
+        others = deque(item for item in clubs if not item[1].due)
         first_error = report.error
         problems: list[ScraperError] = []
         broken: list[_ListPage] = []
         good = 0
-        for club, page in clubs:
-            if not page.due:
-                continue
+        while waiting:
+            club, page = waiting.popleft()
             try:
                 self._refresh(page, club)
             except ScraperError as error:
+                if self._must_stop(error):
+                    self._mark_failure(page.url, "", error)
+                    self._mark_broken(broken, len(problems), len(problems) + good)
+                    self._is_skipped(club, page, report)
+                    raise
                 if _is_page_problem(error):
                     broken.append(page)
                 else:
                     self._mark_failure(page.url, "", error)
-                if self._must_stop(error):
-                    self._mark_broken(broken, good, len(clubs))
-                    self._is_skipped(club, page, report)
-                    raise
                 # One wrong address must not stop the other clubs.
                 problems.append(error)
                 _add_error(report, f"{club}: {error}")
@@ -215,18 +218,22 @@ class Scraper:
                 good += 1
                 self._temporary_in_a_row = 0
                 self._memory.mark_good(page.url, "")
+            if broken and not good and not waiting and others:
+                # Is it these pages, or the whole website? Read others until one works.
+                others[0][1].due = 1
+                waiting.append(others.popleft())
         if problems and len(problems) == len(clubs):
             report.error = first_error  # The error below says the same.
             raise problems[0]
-        return self._mark_broken(broken, good, len(clubs))
+        return self._mark_broken(broken, len(problems), len(clubs))
 
-    def _mark_broken(self, broken: list[_ListPage], good: int, clubs: int) -> bool:
-        """Count a failure for each page, but only if the pages are the problem.
+    def _mark_broken(self, broken: list[_ListPage], failed: int, clubs: int) -> bool:
+        """Count a failure for each broken page, but only if most clubs do not fail.
 
-        A problem of the whole website can end soon, so no club has to wait a day for it. The
-        result is then False. We see it when most clubs fail, or several fail and none works.
+        When most of them fail, the whole website probably has a problem. It can end soon, so no
+        club has to wait a day for it. The result is then False.
         """
-        if len(broken) * 2 > clubs or (len(broken) > 1 and not good):
+        if broken and failed * 2 > clubs:
             return False
         for page in broken:
             self._memory.mark_failed(page.url, "", Failure.BROKEN)
