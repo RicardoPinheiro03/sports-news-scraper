@@ -49,7 +49,7 @@ paths:
           schema: { type: string, minLength: 1, maxLength: 100 }
         - name: q
           in: query
-          description: Words to find in the title. Capital letters and accents make no difference. All words must be in the title, and each needs a letter or a number.
+          description: Words to find in the title. Capital letters and accents make no difference. All words must be in the title. A sign that stands alone, such as `-`, is ignored, but there must be at least one letter or number.
           schema: { type: string, minLength: 2, maxLength: 100 }
         - name: from
           in: query

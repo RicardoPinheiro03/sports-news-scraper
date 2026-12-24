@@ -164,10 +164,11 @@ class ArticleRequests {
     if (text == null) {
       return List.of();
     }
-    List<String> words = WHITE_SPACE.splitAsStream(text).filter(word -> !word.isEmpty()).toList();
     // An accent alone would be an empty word for the database, which is in every title.
-    if (words.isEmpty() || !words.stream().allMatch(ArticleRequests::hasLetterOrNumber)) {
-      throw ApiException.badRequest("Each word of q must have a letter or a number.");
+    List<String> words =
+        WHITE_SPACE.splitAsStream(text).filter(ArticleRequests::hasLetterOrNumber).toList();
+    if (words.isEmpty()) {
+      throw ApiException.badRequest("q must have a letter or a number.");
     }
     return words;
   }

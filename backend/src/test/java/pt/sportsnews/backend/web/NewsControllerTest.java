@@ -74,7 +74,7 @@ class NewsControllerTest extends ApiTest {
         LIST,
         get(
             LIST
-                + "?club=benfica&league=primeira-liga&newspaper=A%20Bola&q=%20golo%C2%A0%20Luz+"
+                + "?club=benfica&league=primeira-liga&newspaper=A%20Bola&q=%20golo%C2%A0-+Luz+"
                 + "&from=2026-01-31T18:05:00%2B01:00&to=2026-02-01T00:00:00.5Z&limit=1"));
 
     Question question = onlyQuestion();
@@ -107,7 +107,7 @@ class NewsControllerTest extends ApiTest {
         "q=a",
         "q=%20%20%20",
         "q=%CC%81%CC%81",
-        "q=golo%20%CC%81",
+        "q=-%20-",
         "q=golo%09luz",
         "q=golo%7F",
         "from=2026-01-31",
