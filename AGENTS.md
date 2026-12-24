@@ -136,9 +136,17 @@ uv run pytest
 uv run sports-news --help
 ```
 
+For the backend, in the `backend/` folder. The tests need Docker.
+
+```bash
+mvn spotless:apply
+mvn verify
+```
+
 ## Code rules
 
 - Scraper: Python 3.13 or newer, type hints on all functions, PEP 8 enforced by Ruff.
+- Backend: Java 21, formatted by Spotless, and every compiler warning is an error. The API follows `contracts/api/openapi.yaml`: change that file first.
 - The other apps use the languages in `ARCHITECTURE.md`. Each one adds its own rules here when its first task starts.
 - Pass dependencies as arguments (HTTP client, clock, repository). No global state.
 - Use Pydantic for data that enters the scraper.

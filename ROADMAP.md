@@ -56,7 +56,15 @@ Middleware, PostgreSQL, article storage, normalizer and Redis. Tasks are written
 
 ## Milestone 3: read the news
 
-PWA backend, PWA frontend and Keycloak. Tasks are written after milestone 2.
+PWA backend, PWA frontend and Keycloak. The other tasks are written after milestone 2.
+
+### [x] T30 PWA backend, first version
+Depends on: the storage format of the middleware
+
+- `contracts/api/openapi.yaml` describes the API, and a test compares every answer with it.
+- Lists the news with filters and pages, gives the text of a free article, and sends new articles live.
+- Reads Redis first, then PostgreSQL and the article storage. Each one can stop without stopping the app.
+- Sign-in with Keycloak, always with 2FA. Every address needs a sign-in. A test uses a real Keycloak.
 
 ## Milestone 4: runs alone
 
