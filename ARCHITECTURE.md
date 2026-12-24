@@ -271,7 +271,7 @@ Refined version, proposed by Claude and still under discussion:
          | article      | live message
          v              v
      +----------------------+
-     | PWA frontend         |
+     | PWA frontend (React) |
      | phone and computer   |
      +----------------------+
          |              |
@@ -281,7 +281,7 @@ Refined version, proposed by Claude and still under discussion:
 ```
 
 - The frontend talks only to the backend, never to Redis, PostgreSQL or the article storage.
-- The backend uses Java with Spring Boot.
+- The backend uses Java with Spring Boot. The frontend uses React.
 - The backend only reads. It never changes the news.
 - The middleware owns the database tables and the format of the data in Redis. Go and Spring Boot share no code, so this format is written down once and tested on both sides.
 
@@ -296,32 +296,52 @@ The PWA is the first client of the backend. An Android app will be the second on
 - Sign-in must work for both a browser and an app. The method is still open.
 - Live messages work while the app is open. Notifications for a closed app are a later feature.
 
-## From the first draft, to review
+## Data model
 
-These parts describe the first design (command line and SQLite). They are not updated to the new design yet.
+Proposed by Claude and still under discussion. All tables are in PostgreSQL. The article text is in the article storage.
 
-### Data model
+```text
+ clubs ----< article_clubs >---- articles ----< article_links
+                                     |
+                                     +--> article storage (raw, clean)
 
-`Article`
+ checks (one row per check of a website)
+```
+
+`articles`: one row per article.
 
 | Field | Type | Notes |
 |---|---|---|
-| `source` | text | Adapter name |
-| `url` | text | Canonical URL, unique |
-| `title` | text | Original Portuguese text |
-| `raw_text_key` | text or null | Points to the raw text in the article storage. Null for a premium article |
-| `clean_text_key` | text or null | Points to the clean text. Null for a premium article, or when it is not cleaned yet |
+| `id` | number | Our own number |
+| `newspaper` | text | Who wrote it, for example A Bola |
+| `title_raw` | text | As the scraper read it |
+| `title` | text or null | Clean title. Null when it is not cleaned yet |
 | `section` | text or null | For example, football |
-| `is_premium` | true, false or null | Null when the source does not show it |
-| `published_at` | UTC time or null | Null when the source has no time |
+| `is_premium` | true, false or null | Null when the website does not show it |
+| `status` | text | `raw`, `clean` or `failed` |
+| `raw_text_key` | text or null | Pointer to the raw text. Null for a premium article, or after the raw text is deleted |
+| `clean_text_key` | text or null | Pointer to the clean text. Null for a premium article, or when it is not cleaned yet |
+| `published_at` | UTC time or null | Null when the website has no time |
 | `first_seen_at` | UTC time | Set once |
-| `last_seen_at` | UTC time | Updated on each run |
+| `updated_at` | UTC time | When the title or the text last changed |
 
-Canonical URL: lowercase host, no fragment, no tracking parameters (`utm_*`, `fbclid`, `gclid`).
+`article_links`: one row per address. The same article can have two, on the newspaper's website and on SAPO.
 
-Save with an upsert on `url`. If the title changed, update it and keep `first_seen_at`.
+| Field | Type | Notes |
+|---|---|---|
+| `url` | text | Clean address, unique. This is the "same link" check |
+| `website` | text | Where we found it |
+| `article_id` | number | The article |
 
-`RunResult`: source, start, end, found, new, failed, error message.
+`clubs` has the name of each club. `article_clubs` connects articles and clubs, so a derby can have two.
+
+`checks`: website, start, end, found, new, failed, error message. The scraper sends this report through RabbitMQ after each check, and the middleware saves it. The PWA uses it to show "last updated at".
+
+Clean address: lowercase host, no fragment, no tracking parameters (`utm_*`, `fbclid`, `gclid`).
+
+## From the first draft, to review
+
+These parts describe the first design (command line and SQLite). They are not updated to the new design yet.
 
 ### Failure rules
 
