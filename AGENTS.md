@@ -40,11 +40,11 @@ Use this for a feature from `ROADMAP.md`. A small edit does not need a team. The
 - Agents send messages only to agents of the same component. Anything else goes through an orchestrator.
 - Only the build orchestrator changes `contracts/`, because components share it.
 - The **review orchestrator** sends each change to the reviewer of that component. Reviewers read only that component and `contracts/`, and never edit files.
-- Two hooks in `.claude/hooks/` block wrong edits and wrong messages. They do not see file changes made with Bash, so the build orchestrator also checks the changed files.
+- Two hooks in `.claude/hooks/` block wrong edits and wrong messages. They work only when Claude Code loads the settings of this repo, and they do not see file changes made with Bash. So the build orchestrator always checks the changed files with `git status` too.
 
 ### Where an orchestrator runs
 
-An orchestrator must be able to start other agents. In Claude's cloud, a sub-agent cannot start another sub-agent. So the main session does the job of the orchestrator itself: it reads the file of that orchestrator in `.claude/agents/` and follows it. The hooks do not limit the main session, so it must keep to the rules above. Builders and reviewers are always separate agents.
+An orchestrator must be able to start other agents. In Claude's cloud, a sub-agent cannot start another sub-agent. So the main session does the job of the orchestrator itself: it reads the file of that orchestrator in `.claude/agents/` and follows it. The hooks do not limit the main session, so it must keep to the rules above. Builders and reviewers are always separate agents. If they have no tool to send messages, they report only to the orchestrator.
 
 On a computer, you can also start one directly, for example with `claude --agent build-orchestrator`.
 
