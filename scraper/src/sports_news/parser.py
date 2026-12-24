@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from lxml import etree, html
 from pydantic import ValidationError
 
-from sports_news.errors import BlockedError, ForbiddenUrlError, LayoutError, ScraperError
+from sports_news.errors import BlockedError, ForbiddenUrlError, LayoutError
 from sports_news.fetcher import Page
 from sports_news.models import Article, remove_control_characters
 from sports_news.sources import Source
@@ -26,7 +26,8 @@ _NOT_TEXT = (
 def parse_club_page(source: Source, page: Page) -> dict[str, str]:
     """The articles on a club page: clean address -> title in the list ("" when it has none)."""
     articles: dict[str, str] = {}
-    for link in _xpath(read_tree(page), source.article_links):
+    tree = read_tree(page)
+    for link in _xpath(tree, source.article_links):
         try:
             url = clean_url(absolute_url(page.url, link.get("href", "")))
         except ForbiddenUrlError:
@@ -37,7 +38,12 @@ def parse_club_page(source: Source, page: Page) -> dict[str, str]:
         title = " ".join(link.text_content().split())
         articles[url] = articles.get(url) or title
     if not articles:
-        raise _unexpected(page, f"no articles on {page.url}")
+        # A CAPTCHA can come with the status 200. Look only at the text that a person sees,
+        # because normal pages can load a CAPTCHA script for a form.
+        etree.strip_elements(tree, "script", "style", with_tail=False)
+        if "captcha" in tree.text_content().lower():
+            raise BlockedError(f"{page.url} shows a CAPTCHA")
+        raise LayoutError(f"no articles on {page.url}")
     return articles
 
 
@@ -48,27 +54,22 @@ def is_article(source: Source, url: str) -> bool:
     return re.fullmatch(source.article_path, parts.path.rstrip("/")) is not None
 
 
-def _unexpected(page: Page, problem: str) -> ScraperError:
-    """A page without news is a new layout, or a CAPTCHA that came with the status 200."""
-    if b"captcha" in page.body.lower():
-        return BlockedError(f"{problem}, and the page has a CAPTCHA")
-    return LayoutError(problem)
-
-
 def parse_article(source: Source, page: Page, url: str, club: str, seen_at: datetime) -> Article:
     """Read one article page. Only an article that says it is free keeps its text."""
     if not is_article(source, page.url):
+        if re.search("captcha|challenge", urlsplit(page.url).path.lower()):
+            raise BlockedError(f"{url} leads to a CAPTCHA")
         raise LayoutError(f"{url} leads to a page that is not an article")
     tree = read_tree(page)
     nodes = article_data(tree)
     if not nodes:
-        raise _unexpected(page, f"no article data on {url}")
+        raise LayoutError(f"no article data on {url}")
     data = nodes[0]
     title = _text(data.get("headline")) or _meta(tree, "og:title")
     if not title:
         raise LayoutError(f"no title on {url}")
 
-    premium = _is_premium(nodes)
+    premium = _is_premium(nodes[0], page_data(tree))
     content = None
     if premium is False:
         content = _content(tree, source.content)
@@ -110,18 +111,24 @@ def _xpath(tree: html.HtmlElement, path: str) -> list[Any]:
 
 
 def article_data(tree: html.HtmlElement) -> list[dict[str, Any]]:
-    """The schema.org description of the article, which news websites write for search engines."""
+    """The descriptions of the article itself. The first one is the main one."""
+    nodes = []
+    for item in page_data(tree):
+        kind = item.get("@type")
+        kinds = kind if isinstance(kind, list) else [kind]
+        if any(isinstance(k, str) and k in _ARTICLE_TYPES for k in kinds):
+            nodes.append(item)
+    return nodes
+
+
+def page_data(tree: html.HtmlElement) -> list[dict[str, Any]]:
+    """The schema.org descriptions that news websites write for search engines."""
     nodes: list[dict[str, Any]] = []
     for text in _xpath(tree, "//script[@type='application/ld+json']/text()"):
         try:
-            items = list(_items(json.loads(text, strict=False)))
+            nodes.extend(_items(json.loads(text, strict=False)))
         except (ValueError, RecursionError):
             continue
-        for item in items:
-            kind = item.get("@type")
-            kinds = kind if isinstance(kind, list) else [kind]
-            if any(isinstance(k, str) and k in _ARTICLE_TYPES for k in kinds):
-                nodes.append(item)
     return nodes
 
 
@@ -134,12 +141,12 @@ def _items(data: object) -> Iterator[dict[str, Any]]:
         yield from _items(data.get("@graph"))
 
 
-def _is_premium(nodes: list[dict[str, Any]]) -> bool | None:
+def _is_premium(article: dict[str, Any], nodes: list[dict[str, Any]]) -> bool | None:
     """Free only when the article says so, and nothing else on the page says the opposite."""
     parts = [part for node in nodes for part in (node, *_items(node.get("hasPart")))]
     if any(_is_closed(part.get("isAccessibleForFree")) for part in parts):
         return True
-    return _is_closed(nodes[0].get("isAccessibleForFree"))
+    return _is_closed(article.get("isAccessibleForFree"))
 
 
 def _is_closed(is_free: object) -> bool | None:

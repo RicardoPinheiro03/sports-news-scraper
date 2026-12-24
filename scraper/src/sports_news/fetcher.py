@@ -176,11 +176,17 @@ class Fetcher:
         encoding = response.headers.get("Content-Encoding", "identity").strip().lower()
         if encoding not in ("", "identity", "gzip"):
             raise FetchError(f"{response.url} uses an encoding that we did not ask for")
-        gzip = zlib.decompressobj(16 + zlib.MAX_WBITS) if encoding == "gzip" else None
+        gzip = _new_gzip() if encoding == "gzip" else None
         body = bytearray()
         for chunk in response.iter_raw():
             try:
-                body += gzip.decompress(chunk, MAX_BYTES + 1 - len(body)) if gzip else chunk
+                while gzip and chunk and len(body) <= MAX_BYTES:
+                    if gzip.eof:  # One answer can have several gzip parts.
+                        gzip = _new_gzip()
+                    body += gzip.decompress(chunk, MAX_BYTES + 1 - len(body))
+                    chunk = gzip.unused_data
+                if not gzip:
+                    body += chunk
             except zlib.error:
                 raise FetchError(f"{response.url} has a broken body") from None
             if len(body) > MAX_BYTES:
@@ -211,6 +217,10 @@ class Fetcher:
             when = when.replace(tzinfo=UTC)
         seconds = (when - self._clock.now()).total_seconds()
         return min(max(0.0, seconds), MAX_RETRY_AFTER)
+
+
+def _new_gzip() -> "zlib._Decompress":
+    return zlib.decompressobj(16 + zlib.MAX_WBITS)
 
 
 def _redirect(answer: _Answer) -> str | None:

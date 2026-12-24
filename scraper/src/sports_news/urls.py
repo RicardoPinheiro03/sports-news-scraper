@@ -1,6 +1,6 @@
 """Clean addresses, so that the same article always has the same address."""
 
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -16,9 +16,13 @@ def absolute_url(base: str, link: str) -> str:
     Check only this form. If not, a check and the request can see two different addresses.
     """
     try:
-        return str(httpx.URL(urljoin(base, link.strip())))
+        url = str(httpx.URL(urljoin(base, link.strip())))
+        path = urlsplit(url).path
     except (ValueError, httpx.InvalidURL):
         raise ForbiddenUrlError(f"unreadable link on {base}") from None
+    if {".", ".."} & set(unquote(path).split("/")):
+        raise ForbiddenUrlError(f"hidden dots in a link on {base}")
+    return url
 
 
 def clean_url(url: str) -> str:

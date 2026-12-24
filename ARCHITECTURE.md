@@ -401,7 +401,7 @@ The main idea: one broken part must not lose news or stop the other parts.
 - `robots.txt` can't be read: skip this check and try again at the next one.
 - A page has no news, or a free article has no text: report an error. The layout has probably changed.
 - One article keeps failing: after 3 checks, skip it if the page is broken. If the website did not answer, try it again every hour while it is on the club page.
-- One article is blocked two times, but the club page works: skip this article.
+- One article is blocked two times, but the club page works: continue with the others, and try this one again after 7 days.
 
 **Our own parts**
 

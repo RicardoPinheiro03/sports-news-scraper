@@ -154,14 +154,14 @@ def packed(body: bytes, encoding: str = "gzip") -> httpx.Response:
 
 
 def test_robots_sees_the_address_that_is_sent(fetcher: Fetcher, website: FakeWebsite) -> None:
-    for path in ("/x/../admin/1", "/%61dmin/1"):
+    for path in ("/x/../admin/1", "/%61dmin/1", "/x/%2e%2e/admin/1"):
         with pytest.raises(ForbiddenUrlError):
             fetcher.get(f"https://www.abola.pt{path}")
     assert website.paths() == ["/robots.txt"]
 
 
 def test_reads_a_packed_page(fetcher: Fetcher, website: FakeWebsite) -> None:
-    website.pages["/a"] = lambda _: packed(gzip.compress("olá".encode()))
+    website.pages["/a"] = lambda _: packed(gzip.compress(b"ol") + gzip.compress("á".encode()))
     page = fetcher.get(URL)
     assert page is not None and page.body.decode() == "olá"
     assert website.requests[-1].headers["Accept-Encoding"] == "gzip"

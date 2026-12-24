@@ -127,7 +127,7 @@ def test_layout_shows_the_structure_but_no_text(name: str) -> None:
         ),
         (
             '[{"@type": "NewsArticle", "isAccessibleForFree": true},'
-            ' {"@type": "Article", "isAccessibleForFree": false}]',
+            ' {"@type": "WebPage", "isAccessibleForFree": false}]',
             True,
         ),
     ],
@@ -165,6 +165,17 @@ def test_strange_input_does_not_break_the_parser() -> None:
 def test_page_with_a_captcha_is_a_block() -> None:
     with pytest.raises(BlockedError):
         parse_club_page(SOURCES["abola"], page("abola", b"<p>Solve this CAPTCHA</p>"))
+    away = Page("https://www.abola.pt/captcha", b"", "utf-8", {})
+    with pytest.raises(BlockedError):
+        parse_article(SOURCES["abola"], away, ARTICLES["abola"], "benfica", NOW)
+
+
+def test_a_captcha_script_for_a_form_is_not_a_block() -> None:
+    script = b'<p>Texto</p><script src="/recaptcha/api.js">captcha()</script>'
+    with pytest.raises(LayoutError):
+        parse_club_page(SOURCES["abola"], page("abola", script))
+    with pytest.raises(LayoutError):
+        article("abola", script)
 
 
 def test_layout_stays_on_one_line() -> None:

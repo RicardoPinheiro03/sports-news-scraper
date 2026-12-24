@@ -25,6 +25,7 @@ NIGHT_HOURS = range(0, 7)
 NIGHT_FACTOR = 3
 MAX_ATTEMPTS = 3
 LATER = 3600.0
+MUCH_LATER = 7 * 24 * 3600.0
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +50,8 @@ class Scraper:
         self._slowdown = 1.0
         self._seen: dict[str, str] = {}
         """Articles of the last check that are done: address -> title in the list."""
-        self._attempts: dict[tuple[str, str], int] = {}
+        self._attempts: dict[tuple[str, str, str], int] = {}
+        """Failures of an article: (address, title in the list, kind of failure) -> count."""
         self._not_before: dict[tuple[str, str], float] = {}
         """Articles that often failed: when to try them again."""
         self._validators: Mapping[str, str] = {}
@@ -90,11 +92,12 @@ class Scraper:
 
     def _collect(self, report: CheckReport) -> None:
         self._fetcher.forget_robots()
-        page = self._fetcher.get(self._page_url, self._validators)
+        # Keep them only when this check ends well. If not, a 304 would hide unfinished articles.
+        validators, self._validators = self._validators, {}
+        page = self._fetcher.get(self._page_url, validators)
         if page is None:
+            self._validators = validators
             return
-        # Forget them until this check ends well. If not, a 304 would hide unfinished articles.
-        self._validators = {}
         listed = parse_club_page(self._source, page)
         report.found = len(listed)
         self._seen = {url: title for url, title in self._seen.items() if url in listed}
@@ -112,8 +115,8 @@ class Scraper:
             except BlockedError:
                 report.failed += 1
                 # The club page still works. So the second time, this article is the problem.
-                if self._count_failure(url, title) >= 2:
-                    self._seen[url] = title
+                if self._count_failure(url, title, "blocked") >= 2:
+                    self._not_before[(url, title)] = self._clock.monotonic() + MUCH_LATER
                 raise
             except (RateLimitedError, PublishError):
                 report.failed += 1
@@ -121,14 +124,14 @@ class Scraper:
             except TemporaryError as error:
                 report.failed += 1
                 log.error("article failed, and we try it again later: %s", error)
-                if self._count_failure(url, title) >= MAX_ATTEMPTS:
+                if self._count_failure(url, title, "temporary") >= MAX_ATTEMPTS:
                     self._not_before[(url, title)] = self._clock.monotonic() + LATER
             except Exception as error:
                 report.failed += 1
                 reason = str(error) if isinstance(error, ScraperError) else type(error).__name__
                 log.error("article failed: %s: %s", url, reason)
                 # Do not request a broken article at every check, forever.
-                if self._count_failure(url, title) >= MAX_ATTEMPTS:
+                if self._count_failure(url, title, "broken") >= MAX_ATTEMPTS:
                     self._seen[url] = title
             else:
                 report.new += 1
@@ -144,9 +147,11 @@ class Scraper:
         article = parse_article(self._source, page, url, self._club, self._clock.now())
         self._publisher.publish(article)
 
-    def _count_failure(self, url: str, title: str) -> int:
-        self._attempts[(url, title)] = self._attempts.get((url, title), 0) + 1
-        return self._attempts[(url, title)]
+    def _count_failure(self, url: str, title: str, kind: str) -> int:
+        """Count each kind alone, so that an outage does not use up the tries of a broken page."""
+        key = (url, title, kind)
+        self._attempts[key] = self._attempts.get(key, 0) + 1
+        return self._attempts[key]
 
     def _slow_down(self) -> None:
         self._slowdown = min(self._slowdown * 2, MAX_INTERVAL / MIN_INTERVAL)

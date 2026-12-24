@@ -155,7 +155,7 @@ def test_one_blocked_article_does_not_block_the_others_forever(
     scraper: Scraper, website: FakeWebsite
 ) -> None:
     website.pages[PREMIUM] = httpx.Response(403)
-    assert [scraper.check()[0].new for _ in range(3)] == [0, 0, 2]
+    assert [scraper.check()[0].new for _ in range(4)] == [0, 0, 2, 0]
 
 
 def test_an_article_that_leads_to_another_page_is_an_error(
@@ -184,3 +184,29 @@ def test_an_unknown_problem_does_not_stop_the_loop(
 def test_checks_less_often_when_the_layout_changed(scraper: Scraper, website: FakeWebsite) -> None:
     website.pages[CLUB] = httpx.Response(200, text="<p>Novo</p>")
     assert [scraper.check()[1] for _ in range(2)] == [600, 1200]
+
+
+@pytest.mark.parametrize("then", [403, 404])
+def test_each_kind_of_failure_has_its_own_count(
+    scraper: Scraper,
+    website: FakeWebsite,
+    publisher: ListPublisher,
+    clock: FakeClock,
+    then: int,
+) -> None:
+    good = website.pages[INJURY]
+    for status in (503, 503, 503, then):
+        website.pages[INJURY] = httpx.Response(status)
+        scraper.check()
+        clock.passed += 3600
+    website.pages[INJURY] = good
+    scraper.check()
+    assert any(a.url.endswith(INJURY) for a in publisher.articles)
+
+
+def test_a_bad_validator_is_used_only_once(scraper: Scraper, website: FakeWebsite) -> None:
+    website.pages[CLUB] = httpx.Response(
+        200, headers=[(b"ETag", b'"\xe9"')], content=fixture("abola", "club")
+    )
+    errors = [scraper.check()[0].error for _ in range(3)]
+    assert errors[0] is None and errors[2] is None
