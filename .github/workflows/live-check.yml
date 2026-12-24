@@ -1,0 +1,61 @@
+name: Live check
+
+# Sends real requests to the newspapers, so it never runs by itself. Start it by hand,
+# or add the label "live-check" or "live-layout" to a pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        type: choice
+        options: [check, layout]
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  scrape:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.event.label.name == 'live-check'
+      || github.event.label.name == 'live-layout'
+    concurrency: live-check-${{ matrix.website }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        website: [abola, record]
+    defaults:
+      run:
+        working-directory: scraper
+    env:
+      WEBSITE: ${{ matrix.website }}
+      LAYOUT: ${{ inputs.command == 'layout' || github.event.label.name == 'live-layout' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: pipx install uv==0.11.32
+      - run: uv sync --locked --no-dev
+      - name: Describe the pages, without titles or text
+        if: env.LAYOUT == 'true'
+        run: uv run --no-dev sports-news layout "$WEBSITE"
+      - name: Check the website once
+        if: env.LAYOUT != 'true'
+        run: uv run --no-dev sports-news check "$WEBSITE" > "$RUNNER_TEMP/articles.jsonl"
+      # This repo is public, and so are its logs. Never print or upload titles or article text.
+      - name: Print the result
+        if: always() && env.LAYOUT != 'true'
+        run: |
+          {
+            echo "## $WEBSITE: $(wc -l < "$RUNNER_TEMP/articles.jsonl") articles"
+            echo
+            echo "| Link | Published (UTC) | Type | Letters in title | Letters in text |"
+            echo "|---|---|---|---|---|"
+            jq -r '"| \(.url) | \(.published_at // "?") | \(
+              if .is_premium == null then "unknown" elif .is_premium then "premium" else "free" end
+              ) | \(.title_raw | length) | \(.content_raw // "" | gsub("<[^>]*>"; "") | length) |"' \
+              "$RUNNER_TEMP/articles.jsonl"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
