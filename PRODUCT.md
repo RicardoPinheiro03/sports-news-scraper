@@ -31,7 +31,6 @@ In second plan, to be used to anyone that wants to be informed about the sports 
 
 - Images (images that are not public will be replaced with public ones).
 - Public website.
-- User accounts.
 - Real-time updates.
 - AI summaries, chat or RAG.
 - Grouping of similar stories from different newspapers. Also applicable to stories about one particular club/league.
@@ -52,4 +51,5 @@ In second plan, to be used to anyone that wants to be informed about the sports 
 
 ## Decided
 
+- 2026-12-24: the app needs sign-in, with Google or with a username and password, and always with a 2FA code.
 - 2026-12-24: private use now, maybe public later. Public use needs a new review of `docs/SOURCES.md` first.

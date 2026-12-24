@@ -47,6 +47,17 @@ Proposed by Claude and still under discussion.
 - The frontend and the API use the same address, so no other site gets access (no open CORS).
 - The Android app will send a token in a header, not a cookie, so CSRF does not apply there. It uses separate rules in the backend.
 
+**Sign-in** (the design is in `ARCHITECTURE.md`)
+
+- Keycloak does all sign-in work. We do not write our own code for passwords or 2FA codes.
+- 2FA is required for every account. For Google accounts, Keycloak asks for the code after the Google sign-in.
+- Keycloak refuses to connect a Google account to a password account. If the email already exists, the sign-in stops with a clear message.
+- Each user gets recovery codes, for the case of a lost phone.
+- Keycloak blocks an account for some time after too many wrong passwords or codes.
+- The Keycloak admin page is not open to the internet, and the admin account also uses 2FA.
+- Secrets, such as the Google client secret, are never in Git.
+- Install Keycloak security updates quickly, because it protects everything else.
+
 **Also**
 
 - Every API address needs sign-in, except the sign-in page itself.
@@ -63,6 +74,6 @@ Proposed by Claude and still under discussion.
 
 - Do a new security review, together with the legal review.
 - Show titles and article text as escaped text, and open only `https` links to approved hosts.
-- Decide on login, rate limits and backups.
+- Decide on rate limits and backups. Check the sign-in rules again.
 
 The hard limits in `AGENTS.md` also apply.

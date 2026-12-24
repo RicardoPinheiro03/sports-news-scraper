@@ -294,8 +294,36 @@ The PWA is the first client of the backend. An Android app will be the second on
 - The API has a version in its address, such as `/api/v1`. A new version does not break an app that is already installed.
 - The API is described in one OpenAPI file. The code that calls the API can be generated from it, for the PWA and for Android.
 - Rules such as "a premium article opens on the newspaper's site" are in the backend, so both clients act the same.
-- Sign-in must work for both a browser and an app. The method is still open. The rules for XSS and CSRF are in `SECURITY.md`.
+- Sign-in must work for both a browser and an app. See "Sign-in" below. The rules for XSS and CSRF are in `SECURITY.md`.
 - Live messages work while the app is open. Notifications for a closed app are a later feature.
+
+#### Sign-in
+
+Keycloak manages the accounts, the sign-in and the 2FA. Our own apps never see or store a password.
+
+```text
+                 +----------------------------+
+                 | Keycloak                   |
+  Google ------->|  a) Google account         |
+                 |  b) username and password  |
+                 |  then always: 2FA code     |
+                 +----------------------------+
+                    |                    |
+                    | sign-in result     | token
+                    v                    v
+              [ PWA backend ] <---- [ Android app, later ]
+                    |
+                    | secure cookie
+                    v
+              [ PWA frontend ]
+```
+
+- An account uses Google or a username and password, never both. Keycloak does not connect the two, even when the email is the same.
+- Every sign-in needs a 2FA code from an authenticator app, also after Google.
+- The PWA sends the user to the Keycloak page to sign in. The backend finishes the sign-in and gives the browser a cookie. The token stays in the backend.
+- The Android app uses the same Keycloak and the same accounts, and sends a token to the API.
+- Keycloak keeps its data in its own database, on the same PostgreSQL server. The middleware can't read it.
+- Open: who can create an account.
 
 ## Data model
 
