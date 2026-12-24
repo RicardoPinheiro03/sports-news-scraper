@@ -75,13 +75,16 @@ Count the pieces that change different files and do not wait for each other. Use
 
 ### Review steps
 
+Every feature pull request gets a review by a sub-agent before the owner merges it. Use a new reviewer for each feature, with the `<component>-reviewer` agent. It reviews only that feature, and it never built a part of it.
+
 The session that the owner talks to is the main session. It runs these steps in order.
 
 1. Build: the build orchestrator finishes, and all checks pass.
 2. Verify: the reviewer runs the app and proves that the feature works. It uses fake data, not the live websites.
 3. Code-review: the reviewer reads the changes and looks for bugs and security problems.
-4. Problems go back to a builder. After 3 rounds without success, ask the owner.
-5. Fill in the review columns in `docs/agent-log.md`. The owner merges.
+4. Problems go back to a builder. The same reviewer checks the fixes. After 3 rounds without success, ask the owner.
+5. Write the review result in the pull request description, and fill in the review columns in `docs/agent-log.md`.
+6. The owner merges.
 
 ## Commands
 
