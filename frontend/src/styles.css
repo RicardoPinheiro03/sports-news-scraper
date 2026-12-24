@@ -15,6 +15,12 @@
   min-width: 0;
 }
 
+/* Keeps a focused link out from under the sticky header, also with the login message. */
+html {
+  --header-space: 9rem;
+  scroll-padding-top: var(--header-space);
+}
+
 body {
   margin: 0;
   background: var(--page);
@@ -70,6 +76,8 @@ header {
 
 header :focus-visible {
   outline-color: var(--on-yellow);
+  /* The header is always in view, so a focus in it must not move the page. */
+  scroll-margin-top: calc(-1 * var(--header-space));
 }
 
 .bar {
@@ -212,12 +220,6 @@ h1 {
   letter-spacing: -0.03em;
 }
 
-.updated {
-  margin-top: 4px;
-  color: var(--quiet);
-  font-size: 0.875rem;
-}
-
 .feed section {
   margin-top: 28px;
 }
@@ -232,7 +234,7 @@ h1 {
 article {
   position: relative;
   display: grid;
-  grid-template-columns: 48px 1fr;
+  grid-template-columns: 3rem 1fr;
   gap: 12px;
   padding: 16px 0;
   border-bottom: 1px solid var(--line);
@@ -278,6 +280,7 @@ article:hover h3 a {
   margin-top: 6px;
   color: var(--quiet);
   font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
 .details > span {
@@ -309,6 +312,11 @@ article:hover h3 a {
 }
 
 @media (min-width: 800px) {
+  /* Not more than the `top` of the side menu, or a focus in the menu moves the page. */
+  html {
+    --header-space: 6.5rem;
+  }
+
   .page {
     display: grid;
     grid-template-columns: 208px 1fr;
@@ -320,10 +328,17 @@ article:hover h3 a {
     margin-top: 0;
   }
 
+  /* The padding and the negative margin leave room for the focus outlines. */
   .menu {
     position: sticky;
-    top: 104px;
+    top: 98px;
     align-self: start;
+    max-height: calc(100vh - 106px);
+    max-height: calc(100dvh - 106px);
+    margin: -6px;
+    padding: 6px;
+    overflow-y: auto;
+    scroll-padding-block: 6px;
   }
 
   .menu section + section {

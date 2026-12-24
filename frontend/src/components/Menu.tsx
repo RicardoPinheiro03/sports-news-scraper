@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import { useEffect, useRef, type MouseEvent } from 'react';
 import type { Filter } from '../api/types';
 import { ALL, CLUBS, filterName, filterToHref, LEAGUES } from '../filters';
 
@@ -14,6 +14,20 @@ const GROUPS: { title: string; filters: Filter[] }[] = [
 
 export function Menu({ selected, onSelect }: Props) {
   const current = filterToHref(selected);
+  const menu = useRef<HTMLElement>(null);
+
+  // On a phone the rows scroll sideways, so the selected entry can be out of view.
+  // Only its own row moves: `scrollIntoView` could also move the page.
+  useEffect(() => {
+    const link = menu.current?.querySelector('[aria-current]');
+    const row = link?.closest('ul');
+    if (!link || !row) return;
+    const entry = link.getBoundingClientRect();
+    const view = row.getBoundingClientRect();
+    const gutter = parseFloat(getComputedStyle(row).paddingLeft) || 0;
+    if (entry.left < view.left + gutter) row.scrollLeft -= view.left + gutter - entry.left;
+    else if (entry.right > view.right - gutter) row.scrollLeft += entry.right - view.right + gutter;
+  }, [current]);
 
   function open(event: MouseEvent, filter: Filter) {
     // Let the browser open a new tab when the user asks for one.
@@ -23,7 +37,7 @@ export function Menu({ selected, onSelect }: Props) {
   }
 
   return (
-    <nav className="menu" aria-label="Filtrar notícias">
+    <nav ref={menu} className="menu" aria-label="Filtrar notícias">
       {GROUPS.map(({ title, filters }) => (
         <section key={title} aria-label={title}>
           <h2>{title}</h2>
