@@ -223,8 +223,8 @@ The article text is kept in an S3-like storage (object storage), not in PostgreS
 - The same text always gives the same hash. A new raw hash means that the newspaper changed the article.
 - Order: save the object first, then the row. A row then never points to a missing text.
 - "Raw" is only the article part of the page, not the full page. No images. It lets us clean an article again without a new request to the newspaper.
-- Proposed: after 30 days, delete the raw text and empty its pointer. Keep the clean text.
-- Proposed: use Garage for the storage. It is small and can run in one container. MinIO, the usual choice, has had no updates since its archive in February 2026.
+- Nothing is deleted from the article storage for now, raw or clean. The retention policy is a later decision.
+- The storage tool is Garage. It is small and can run in one container. MinIO, the usual choice, has had no updates since its archive in February 2026.
 - A premium article has a title and a link. Its two pointers are empty.
 - Search in PostgreSQL works on titles, source, tags and dates. Search inside the article text needs an extra index, which is a later decision.
 - The storage is private. Only the middleware writes to it, and only the PWA backend reads from it for users.
@@ -361,7 +361,7 @@ All tables are in PostgreSQL. The article text is in the article storage.
 | `section` | text or null | For example, football |
 | `is_premium` | true, false or null | Null when the website does not show it |
 | `status` | text | `raw`, `clean` or `failed` |
-| `raw_text_key` | text or null | Pointer to the raw text. Null for a premium article, or after the raw text is deleted |
+| `raw_text_key` | text or null | Pointer to the raw text. Null for a premium article |
 | `clean_text_key` | text or null | Pointer to the clean text. Null for a premium article, or when it is not cleaned yet |
 | `published_at` | UTC time or null | Null when the website has no time |
 | `first_seen_at` | UTC time | Set once |
@@ -384,7 +384,7 @@ When a newspaper changes an article, we keep only the newest version:
 - The scraper reads an article again only when the website's list shows a new title or a new time.
 - The new text replaces the old text, and `updated_at` changes. `first_seen_at` stays the same.
 - If the raw hash is the same as before, nothing else happens.
-- The old text is deleted from the article storage after the row points to the new text.
+- The row points only to the new text, and the PWA shows only that. The old text stays in the article storage until we decide the retention policy.
 
 Clean address: lowercase host, no fragment, no tracking parameters (`utm_*`, `fbclid`, `gclid`).
 
@@ -457,7 +457,7 @@ A restart brings an app back, but it does not bring back lost messages. So the r
 | D6 | RabbitMQ between the scrapers and the middleware | News waits there when the middleware stops | No plan to change |
 | D7 | Middleware in Go. It removes duplicates and is the only writer | One place decides what is saved | No plan to change |
 | D8 | Normalizer in Scala, called with gRPC | It only cleans text and needs no database | Calls become a bottleneck |
-| D9 | PostgreSQL for the articles, S3-like storage for the text | Small rows, and a pointer to each text | Search inside the text is needed |
+| D9 | PostgreSQL for the articles, S3-like storage (Garage) for the text | Small rows, and a pointer to each text | Search inside the text is needed |
 | D10 | Redis for recent news and live messages | Fast reads, and news without a refresh | No plan to change |
 | D11 | Full text of free articles, titles only for premium. No images | The owner wants to read free articles in the app | The legal check says otherwise |
 | D12 | Keep only the newest version of an article | Shows the article as it is on the newspaper's website | Old versions are needed |
@@ -465,4 +465,4 @@ A restart brings an app back, but it does not bring back lost messages. So the r
 | D14 | Keycloak with Google or password, always 2FA, no sign-up | Our code never handles passwords | The app becomes public |
 | D15 | Docker now, Kubernetes later | Restarts and new pods without manual work | No plan to change |
 
-Still open: the storage tool (Garage is proposed), how long to keep the raw text (30 days is proposed), a check interval under 5 minutes, and where the Kubernetes cluster runs.
+Still open: the retention policy for the article text, a check interval under 5 minutes, and where the Kubernetes cluster runs.

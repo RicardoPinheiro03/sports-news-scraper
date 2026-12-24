@@ -71,6 +71,7 @@ PWA backend, PWA frontend and Keycloak. Tasks are written after milestone 2.
 
 - More clubs and leagues.
 - A check interval under 5 minutes.
+- Retention policy: how long to keep raw and old article text.
 - Observability: alerts, a status page, dashboards.
 - Android app.
 - Grouping of similar stories.
