@@ -1,0 +1,59 @@
+name: Backend
+
+on:
+  pull_request:
+    paths:
+      - backend/**
+      - contracts/**
+      - .github/workflows/backend.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: mvn -q -B verify
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -t backend backend
+      - name: Start it without its databases, and check its health and an answer
+        run: |
+          docker run --detach --name backend --memory 512m --publish 8080:8080 \
+            --env APP_URL=https://news.invalid \
+            --env KEYCLOAK_ISSUER=https://sign-in.invalid/realms/sports-news \
+            --env KEYCLOAK_CLIENT_SECRET=made-up \
+            --env SESSION_REDIS_HOST=redis.invalid \
+            --env SESSION_REDIS_PASSWORD=made-up \
+            backend
+          for attempt in $(seq 60); do
+            health=$(docker inspect --format '{{.State.Health.Status}}' backend)
+            [ "$health" = healthy ] && break
+            sleep 1
+          done
+          docker logs backend
+          test "$health" = healthy
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/v1/me)" = 401
+      - name: Stop it and check that Java got the signal
+        run: |
+          docker stop --timeout 35 backend
+          # 143 is a normal end after SIGTERM. 137 means that Docker had to kill it.
+          test "$(docker inspect --format '{{.State.ExitCode}}' backend)" = 143

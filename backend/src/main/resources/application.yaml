@@ -1,0 +1,139 @@
+spring:
+  application:
+    name: backend
+  threads:
+    virtual:
+      enabled: true
+  main:
+    banner-mode: "off"
+  session:
+    # Only until the sign-in is finished. A signed-in session lives as long as app.session.idle-timeout.
+    timeout: 30m
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/news}
+    username: ${DATABASE_USER:news_reader}
+    password: ${DATABASE_PASSWORD:}
+    hikari:
+      read-only: true
+      connection-timeout: 3000
+      validation-timeout: 2000
+      # Start also when the database is down.
+      initialization-fail-timeout: -1
+      data-source-properties:
+        readOnlyMode: always
+        # Seconds. The socket time is for a database that stops to answer.
+        connectTimeout: 3
+        socketTimeout: 8
+  jdbc:
+    template:
+      query-timeout: 5s
+  data:
+    # The Redis with the news. The sessions use another one, see app.session-redis.
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  web:
+    resources:
+      # There are no files to serve, so every unknown address gives 404.
+      add-mappings: false
+
+server:
+  shutdown: graceful
+  # The frontend's web server passes on the original address.
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        # A browser accepts the prefix __Host- only from this exact address, with Secure and with path /.
+        name: __Host-SESSION
+        path: /
+        http-only: true
+        secure: true
+        same-site: lax
+        max-age: ${app.session.max-age}
+  tomcat:
+    # Also the longest wait for a client that does not read its answer, such as a slow live stream.
+    connection-timeout: 60s
+
+management:
+  server:
+    # A separate port, so that the health page can stay inside Docker.
+    port: 8081
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: true
+  health:
+    # The app still works partly without PostgreSQL, Redis or Keycloak, so they must not stop it.
+    defaults:
+      enabled: false
+    ping:
+      enabled: true
+
+app:
+  # The address of the app in the browser, without a slash at the end.
+  url: ${APP_URL:}
+  keycloak:
+    # The public address of the realm. It must be the same as the issuer in the tokens.
+    issuer: ${KEYCLOAK_ISSUER:}
+    # The address of the same realm for the backend itself. Empty means: the same as the issuer.
+    internal-url: ${KEYCLOAK_INTERNAL_URL:}
+    client-id: ${KEYCLOAK_CLIENT_ID:sports-news-pwa}
+    client-secret: ${KEYCLOAK_CLIENT_SECRET:}
+  session:
+    idle-timeout: 12h
+    max-age: 7d
+  # Not the Redis with the news. The backend never writes to that one.
+  session-redis:
+    host: ${SESSION_REDIS_HOST:}
+    port: ${SESSION_REDIS_PORT:6379}
+    password: ${SESSION_REDIS_PASSWORD:}
+  storage:
+    endpoint: ${STORAGE_ENDPOINT:http://localhost:3900}
+    region: ${STORAGE_REGION:garage}
+    bucket: ${STORAGE_BUCKET:articles}
+    access-key: ${STORAGE_ACCESS_KEY:}
+    secret-key: ${STORAGE_SECRET_KEY:}
+    max-object-size: 2MB
+  links:
+    # Links to other websites are never shown. Subdomains are allowed too, so sapo.pt alone would
+    # also allow the public blogs there.
+    allowed-hosts: abola.pt, record.pt, ojogo.pt, desporto.sapo.pt
+  # The leagues that work as a filter. The club ids are the tags of the scraper.
+  leagues:
+    - id: primeira-liga
+      name: Primeira Liga
+      clubs:
+        - academico-de-viseu
+        - alverca
+        - arouca
+        - benfica
+        - braga
+        - casa-pia
+        - estoril
+        - estrela-da-amadora
+        - famalicao
+        - gil-vicente
+        - maritimo
+        - moreirense
+        - nacional
+        - porto
+        - rio-ave
+        - santa-clara
+        - sporting
+        - vitoria-de-guimaraes
+  # The live stream of new articles.
+  live:
+    heartbeat: 20s
+    max-duration: 30m
+    max-streams: 1000
+    max-streams-per-user: 10
+    # Events that wait for one client. A client with more is too slow and is disconnected.
+    queue-size: 100

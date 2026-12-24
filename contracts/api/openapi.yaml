@@ -1,0 +1,388 @@
+openapi: 3.1.0
+info:
+  title: Sports news API
+  version: 1.0.0
+  description: |
+    The news for the PWA and, later, for the Android app. Everything here only reads, except sign-out.
+
+    - Every address needs a sign-in. Without one, the answer is 401.
+    - The browser signs in with a cookie. An app sends a Keycloak access token in the `Authorization` header.
+    - A field without a value is `null`. It is never left out.
+    - All times are in UTC, for example `2026-01-31T18:05:00Z`.
+    - New fields can be added later, so a client must ignore a field that it does not know.
+    - Titles and texts are plain text, never HTML. Show them as text.
+
+    To sign in, a browser opens `/oauth2/authorization/keycloak`. After the sign-in it goes back to `/`,
+    or to `/?signin=failed` when the sign-in did not work. These two are pages, not part of the API.
+servers:
+  - url: /
+    description: The same address as the frontend.
+security:
+  - sessionCookie: []
+  - accessToken: []
+tags:
+  - name: articles
+  - name: lists
+  - name: account
+paths:
+  /api/v1/articles:
+    get:
+      tags: [articles]
+      operationId: listArticles
+      summary: The newest articles first
+      description: |
+        An article is sorted by `publishedAt`, or by `firstSeenAt` when that is earlier or when there is no `publishedAt`.
+        Different filters work together: an article must match all of them.
+        A page can have fewer articles than `limit`, also when it is not the last one. Only `nextCursor` says if there is more.
+      parameters:
+        - name: club
+          in: query
+          description: A club id from `/api/v1/clubs`.
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: league
+          in: query
+          description: A league id from `/api/v1/leagues`. Gives the articles of all clubs in that league.
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: newspaper
+          in: query
+          description: The exact name of the newspaper, for example `A Bola`.
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: q
+          in: query
+          description: Words to find in the title. Capital letters and accents make no difference. All words must be in the title. A sign that stands alone, such as `-`, is ignored, but there must be at least one letter or number.
+          schema: { type: string, minLength: 2, maxLength: 100 }
+        - name: from
+          in: query
+          description: Only articles from this time on.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Only articles before this time.
+          schema: { type: string, format: date-time }
+        - name: cursor
+          in: query
+          description: The `nextCursor` of the page before. Keep the same filters. Its content can change, so do not read or build it.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: One page of articles.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArticlePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignInRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/v1/articles/{id}:
+    get:
+      tags: [articles]
+      operationId: getArticle
+      summary: One article with its text
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/ArticleId' }
+      responses:
+        '200':
+          description: The article.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Article' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignInRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/v1/articles/live:
+    get:
+      tags: [articles]
+      operationId: liveArticles
+      summary: New and changed articles, as they arrive
+      description: |
+        A stream of server-sent events. In a browser, use `EventSource`.
+
+        - `ready`: sent when the stream opens, and again when some events may be lost. The data is `{}`. Load the first page after each `ready`.
+        - `new`: a new article. The data is an `ArticleSummary`.
+        - `changed`: an article that has a new title, text, address or club. The data is an `ArticleSummary`.
+        - `removed`: an article that is gone, because the same news is in another article. The data is `{"id": 42}`.
+
+        Ignore an event that you do not know.
+
+        The server ends the stream after 30 minutes, or after a sign-out. `EventSource` then connects again by itself.
+      responses:
+        '200':
+          description: The stream.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/SignInRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/v1/clubs:
+    get:
+      tags: [lists]
+      operationId: listClubs
+      summary: All clubs, in alphabetical order
+      responses:
+        '200':
+          description: The clubs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [clubs]
+                properties:
+                  clubs:
+                    type: array
+                    items: { $ref: '#/components/schemas/Club' }
+        '401': { $ref: '#/components/responses/SignInRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/v1/leagues:
+    get:
+      tags: [lists]
+      operationId: listLeagues
+      summary: The leagues that work as a filter
+      responses:
+        '200':
+          description: The leagues.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [leagues]
+                properties:
+                  leagues:
+                    type: array
+                    items: { $ref: '#/components/schemas/League' }
+        '401': { $ref: '#/components/responses/SignInRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/v1/websites:
+    get:
+      tags: [lists]
+      operationId: listWebsites
+      summary: When each website was last checked
+      responses:
+        '200':
+          description: The websites, in alphabetical order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [websites]
+                properties:
+                  websites:
+                    type: array
+                    items: { $ref: '#/components/schemas/Website' }
+        '401': { $ref: '#/components/responses/SignInRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/v1/me:
+    get:
+      tags: [account]
+      operationId: getMe
+      summary: The signed-in user
+      description: For a browser, the answer also sets the cookie `XSRF-TOKEN`, which sign-out needs.
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/SignInRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/v1/sign-out:
+    post:
+      tags: [account]
+      operationId: signOut
+      summary: Sign out (browser only)
+      description: |
+        Send the value of the cookie `XSRF-TOKEN` in the header `X-XSRF-TOKEN`.
+        Then delete the articles saved on the device, and open `redirectTo` in the browser to sign out of Keycloak too.
+        Without a session the answer is 401. An app with a token signs out at Keycloak, not here.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The session has ended.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirectTo]
+                properties:
+                  redirectTo: { type: string, format: uri }
+        '401': { $ref: '#/components/responses/SignInRequired' }
+        '403':
+          description: The CSRF token is missing or wrong.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-SESSION
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: A value in the request is wrong, for example an unknown club.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    SignInRequired:
+      description: The user is not signed in.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: There is no such article.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unavailable:
+      description: The news or the sign-in cannot be checked now. Try again later.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Id:
+      type: string
+      pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+      maxLength: 60
+      examples: [benfica]
+    ArticleId:
+      type: integer
+      format: int64
+      minimum: 1
+    ArticleSummary:
+      type: object
+      required: [id, newspaper, title, url, isPremium, opensIn, publishedAt, firstSeenAt, updatedAt, clubs]
+      properties: &summary
+        id: { $ref: '#/components/schemas/ArticleId' }
+        newspaper:
+          description: Who wrote it.
+          type: string
+          minLength: 1
+          examples: [A Bola]
+        title: { type: string, minLength: 1 }
+        url:
+          description: The original article. Always `https`, on a host that the backend allows.
+          type: string
+          format: uri
+          pattern: '^https://'
+        isPremium:
+          description: Null when the website does not show it.
+          type: [boolean, 'null']
+        opensIn:
+          description: |
+            `app` when the text can be read here. `newspaper` when only the newspaper has the text, for example for a premium article: then open `url`.
+          type: string
+          enum: [app, newspaper]
+        publishedAt:
+          description: Null when the website has no time.
+          type: [string, 'null']
+          format: date-time
+        firstSeenAt: { type: string, format: date-time }
+        updatedAt:
+          description: When the title or the text last changed.
+          type: string
+          format: date-time
+        clubs:
+          description: Club ids. Can be empty.
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+    ArticlePage:
+      type: object
+      required: [articles, nextCursor]
+      properties:
+        articles:
+          type: array
+          items: { $ref: '#/components/schemas/ArticleSummary' }
+        nextCursor:
+          description: Null on the last page.
+          type: [string, 'null']
+    Article:
+      type: object
+      required: [id, newspaper, title, url, isPremium, opensIn, publishedAt, firstSeenAt, updatedAt, clubs, content]
+      properties:
+        <<: *summary
+        content:
+          description: The text, in order. Null when `opensIn` is `newspaper`.
+          type: [array, 'null']
+          items: { $ref: '#/components/schemas/ArticlePart' }
+    ArticlePart:
+      oneOf:
+        - type: object
+          required: [type, text]
+          properties:
+            type: { type: string, enum: [paragraph, subheading, quote] }
+            text: { type: string, minLength: 1 }
+        - type: object
+          required: [type, items, ordered]
+          properties:
+            type: { type: string, const: list }
+            ordered:
+              description: True for a numbered list.
+              type: boolean
+            items:
+              type: array
+              items: { type: string, minLength: 1 }
+    Club:
+      type: object
+      required: [id, name]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { type: string, minLength: 1, examples: [Benfica] }
+    League:
+      type: object
+      required: [id, name, clubs]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { type: string, minLength: 1, examples: [Primeira Liga] }
+        clubs:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+    Website:
+      type: object
+      required: [id, lastCheckedAt, lastSuccessAt, ok]
+      properties:
+        id: { type: string, minLength: 1, examples: [abola] }
+        lastCheckedAt:
+          description: The end of the last check, with or without success.
+          type: string
+          format: date-time
+        lastSuccessAt:
+          description: The end of the last check without an error. Null when there was none. Use this for "last updated at".
+          type: [string, 'null']
+          format: date-time
+        ok:
+          description: True when the last check had no error.
+          type: boolean
+    Me:
+      type: object
+      required: [name]
+      properties:
+        name:
+          description: The name to show.
+          type: string
+          minLength: 1
+    Problem:
+      description: An error, as in RFC 9457. It never has internal details.
+      type: object
+      required: [title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
