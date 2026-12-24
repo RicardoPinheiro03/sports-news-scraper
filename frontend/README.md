@@ -1,6 +1,6 @@
 # Frontend
 
-The news feed of the app, built with React and TypeScript. It has a menu with the three big clubs and the competitions that the backend knows, and a login button. The backend says where each article opens: in the app, at `/artigo/<id>`, or on the newspaper's website, for example for a premium article. It works on phones and computers, in light and dark mode. The interface is in Portuguese.
+The news feed of the app, built with React and TypeScript. It has a menu with the three big clubs and the competitions that the backend knows, a login button, and sign-out. The backend says where each article opens: in the app, at `/artigo/<id>`, or on the newspaper's website, for example for a premium article. It works on phones and computers, in light and dark mode. The interface is in Portuguese.
 
 The backend is not ready yet. So `npm run dev` shows made-up news, and the login button only says that sign-in is not ready.
 
@@ -28,10 +28,10 @@ npm run e2e -- --trace off
 
 ## Two versions of the app
 
-| Command                             | News                                     | Login button               |
-| ----------------------------------- | ---------------------------------------- | -------------------------- |
-| `npm run dev`, `npm run build:demo` | Made up, from `src/api/demo.ts`          | Shows a message            |
-| `npm run build`                     | From the backend, `GET /api/v1/articles` | Opens the Keycloak sign-in |
+| Command                             | News                                     | Login button                                                  |
+| ----------------------------------- | ---------------------------------------- | ------------------------------------------------------------- |
+| `npm run dev`, `npm run build:demo` | Made up, from `src/api/demo.ts`          | Shows a message                                               |
+| `npm run build`                     | From the backend, `GET /api/v1/articles` | Opens the Keycloak sign-in. Then it shows the name and "Sair" |
 
 ## The API
 
@@ -43,10 +43,15 @@ The API is described in `contracts/api/openapi.yaml`. That file comes with the p
 | `GET /api/v1/articles/{id}` | The page of one article                                  |
 | `GET /api/v1/leagues`       | The competitions in the menu                             |
 | `GET /api/v1/clubs`         | The names of the clubs on an article                     |
+| `GET /api/v1/me`            | The name of the user, and the cookie `XSRF-TOKEN`        |
+| `POST /api/v1/sign-out`     | Signing out                                              |
 
 - The menu always has the same three clubs, from `src/filters.ts`. Their ids must be the same as in the API.
 - When the leagues or clubs do not load, the feed still works. The menu then has only the clubs, and an article can show the id of a club. A reload tries again.
 - An address with a league, such as `/?liga=primeira-liga`, waits for the list of leagues. An unknown league shows all news.
+- Sign-out sends the value of the cookie `XSRF-TOKEN` in the header `X-XSRF-TOKEN`, so JavaScript must be able to read that cookie. Then the app opens `redirectTo` from the answer.
+- After a sign-in that did not work, the backend opens `/?signin=failed`.
+- When the session ends while the app is open, the feed asks for a sign-in, but the header shows the name until a reload.
 
 The app does not use these parts of the API yet: live news (`/api/v1/articles/live`), the time of the last check (`/api/v1/websites`), and the search, dates and newspaper filter of the feed.
 
@@ -59,4 +64,5 @@ The app does not use these parts of the API yet: live news (`/api/v1/articles/li
 
 - Titles are always shown as text. ESLint refuses code that inserts HTML.
 - A link opens only with `https` and only on a newspaper's own domain (`src/links.ts`).
+- The app never saves the name or a token in the browser.
 - The build adds a Content Security Policy to the page. The server that hosts the app must also send `frame-ancestors 'none'` as a header.

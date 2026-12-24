@@ -53,3 +53,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 }
+
+test('sends no request to a backend', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', (request) => requests.push(new URL(request.url()).pathname));
+  await page.goto('/');
+  await expect(page.getByRole('article')).toHaveCount(10);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByText('Ainda não é possível entrar.')).toBeVisible();
+  expect(requests.filter((path) => /^\/(api|oauth2)\//.test(path))).toEqual([]);
+});

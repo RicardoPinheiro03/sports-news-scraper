@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -44,7 +44,8 @@ describe('ArticlePage', () => {
 
     const h1 = await screen.findByRole('heading', { level: 1 });
     expect(h1).toHaveTextContent('Título de teste');
-    expect(h1).toHaveFocus();
+    // The focus moves just after the article is on the page.
+    await waitFor(() => expect(h1).toHaveFocus());
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Um subtítulo');
     expect(screen.getByText(`Um parágrafo ${SCRIPT}`)).toBeVisible();
     expect(document.querySelector('img')).toBeNull();

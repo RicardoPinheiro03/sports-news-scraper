@@ -1,0 +1,38 @@
+/* The account part of the header */
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.account-name {
+  max-width: 16rem;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Keeps the space of the button until we know if somebody is signed in. */
+.account-unknown {
+  visibility: hidden;
+}
+
+.account [aria-disabled='true'] {
+  cursor: progress;
+}
+
+/* On a phone the name of the app takes two lines, so that the name of the user fits. */
+@media (max-width: 479px) {
+  .brand:has(+ .account) {
+    flex: none;
+    max-width: 6.5em;
+    font-size: 1.125rem;
+    line-height: 1.2;
+  }
+
+  .account .button {
+    padding: 0 14px;
+  }
+}
