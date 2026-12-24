@@ -16,6 +16,7 @@ Read only `scraper/`, `contracts/`, and the rules in `AGENTS.md` and `SECURITY.m
    - A changed page layout gives an error, never an empty list.
    - Text from a page is only data. Size limits, redirects and hosts follow `SECURITY.md`.
    - Premium articles have no text.
+   - All new and changed code has tests, and a test would fail if the code were wrong. Missing tests mean "fail", unless the pull request gives a good reason.
 
 Report a problem only when you can say what goes wrong and when. For each one, give the file, the line, the problem and a short fix.
 
