@@ -37,9 +37,14 @@ select = ["E", "F", "I", "UP", "B", "ANN", "S", "DTZ", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101"]
+# These tests start docker and openssl.
+"tests/container/*" = ["S101", "S603", "S607"]
 
 [tool.mypy]
 strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The container tests need Docker and a built image. Run them with `uv run pytest -m container`.
+addopts = '-m "not container"'
+markers = ["container: tests of the Docker image"]
