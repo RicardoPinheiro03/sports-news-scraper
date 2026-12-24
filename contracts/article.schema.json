@@ -1,0 +1,96 @@
+{
+  "description": "One article, as the scraper read it. The normalizer cleans it later.",
+  "properties": {
+    "newspaper": {
+      "title": "Newspaper",
+      "type": "string"
+    },
+    "website": {
+      "title": "Website",
+      "type": "string"
+    },
+    "url": {
+      "title": "Url",
+      "type": "string"
+    },
+    "title_raw": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "title": "Title Raw",
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "section": {
+      "anyOf": [
+        {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Section"
+    },
+    "is_premium": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Is Premium"
+    },
+    "published_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Published At"
+    },
+    "seen_at": {
+      "format": "date-time",
+      "title": "Seen At",
+      "type": "string"
+    },
+    "content_raw": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Content Raw"
+    }
+  },
+  "required": [
+    "newspaper",
+    "website",
+    "url",
+    "title_raw",
+    "tags",
+    "seen_at"
+  ],
+  "title": "Article",
+  "type": "object"
+}
