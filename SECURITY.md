@@ -27,6 +27,32 @@ This is a personal project, so there is no fixed reply time. Only the latest ver
 | A bad dependency | Commit `uv.lock`. The owner approves each new runtime dependency. |
 | A CI job with too much power | Read-only permissions. No secrets in pull request jobs. |
 
+## PWA and API
+
+Proposed by Claude and still under discussion.
+
+**XSS** (a script hidden in a scraped title or article runs in the app)
+
+- The normalizer never gives back HTML. It gives a list of simple parts: paragraph, subheading, quote, list.
+- React shows each part as text. Never use `dangerouslySetInnerHTML` or a similar way to insert HTML.
+- Links open only if they start with `https` and go to an approved host. The backend checks this too.
+- A Content Security Policy (CSP) allows only scripts from our own site, and no inline scripts.
+- Tests use articles with hidden scripts, and check that they show as text or are removed.
+
+**CSRF** (another site makes the browser send a request with your sign-in)
+
+- News requests only read data. A `GET` request never changes anything.
+- The browser signs in with a cookie that is `HttpOnly`, `Secure` and `SameSite`. Never keep a sign-in token in `localStorage`.
+- Every request that changes something, such as sign-out or settings, needs a CSRF token. Keep the CSRF protection of Spring Security on.
+- The frontend and the API use the same address, so no other site gets access (no open CORS).
+- The Android app will send a token in a header, not a cookie, so CSRF does not apply there. It uses separate rules in the backend.
+
+**Also**
+
+- Every API address needs sign-in, except the sign-in page itself.
+- Articles saved on the phone for offline use are deleted at sign-out.
+- Error messages never show internal details, such as SQL or file paths.
+
 ## If a secret leaks
 
 1. Cancel the secret at once and create a new one.

@@ -186,6 +186,7 @@ What it cleans:
 - **Content only:** ads, "read also" links and other parts that are not the article.
 - Accents: first read the page with its correct encoding. If a letter is already lost, do not guess it. Keep the raw text and report it.
 - A premium article has only a title. Its content is empty, and this is not an error.
+- The clean text is a list of simple parts (paragraph, subheading, quote, list), never HTML. This keeps the look of the article and blocks hidden scripts. See `SECURITY.md`.
 - If a free article has no content after cleaning, report an error. The page layout has probably changed.
 
 #### Redis
@@ -293,7 +294,7 @@ The PWA is the first client of the backend. An Android app will be the second on
 - The API has a version in its address, such as `/api/v1`. A new version does not break an app that is already installed.
 - The API is described in one OpenAPI file. The code that calls the API can be generated from it, for the PWA and for Android.
 - Rules such as "a premium article opens on the newspaper's site" are in the backend, so both clients act the same.
-- Sign-in must work for both a browser and an app. The method is still open.
+- Sign-in must work for both a browser and an app. The method is still open. The rules for XSS and CSRF are in `SECURITY.md`.
 - Live messages work while the app is open. Notifications for a closed app are a later feature.
 
 ## Data model
