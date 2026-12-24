@@ -35,7 +35,7 @@ class CommandsSuite extends munit.FunSuite:
     (code, lines.mkString("\n"))
 
   test("health is 0 for a running server and 1 when it is gone"):
-    val server = NormalizerServer.start(0, normalizer.normalize, _ => ())
+    val server = NormalizerServer.start(0, normalizer.normalize, normalizer.isBig, _ => ())
     val port = server.port
     try assertEquals(run(Commands.health(port, _)), (0, "SERVING"))
     finally server.stop(5.seconds)

@@ -3,14 +3,6 @@ package sportsnews.normalizer
 import sportsnews.normalizer.Block.Paragraph
 import sportsnews.normalizer.NormalizeError.*
 
-import java.util.concurrent.CyclicBarrier
-import java.util.concurrent.TimeUnit.SECONDS
-import java.util.concurrent.atomic.AtomicInteger
-import scala.concurrent.Await
-import scala.concurrent.ExecutionContext
-import scala.concurrent.Future
-import scala.concurrent.duration.*
-
 class NormalizerSuite extends munit.FunSuite:
   private val blocks = Vector(Paragraph("A equipa treinou de manhã."), Block.Subheading("Balanço"))
   private val limits = Limits(title = 20, content = 30)
@@ -93,9 +85,8 @@ class NormalizerSuite extends munit.FunSuite:
       title = 1_000,
       content = 1_000_000,
       tags = 5_000,
-      formatting = 10_000,
-      manyTags = 500,
-      manyTagsAtOnce = 3
+      formatting = 300,
+      manyTags = 500
     )
     assertEquals(Limits(), expected)
 
@@ -130,40 +121,14 @@ class NormalizerSuite extends munit.FunSuite:
     val premium = article(content = Some("<p>pago</p>"), isPremium = Some(true))
     assertEquals(careful.normalize(premium), titleOnly)
 
-  test("articles with many tags wait for their turn, also after a failure"):
-    given ExecutionContext = ExecutionContext.global
-    val running = AtomicInteger()
-    val most = AtomicInteger()
-    val slow = Normalizer(
-      fakeText,
-      (_, html) =>
-        most.accumulateAndGet(running.incrementAndGet(), math.max(_, _))
-        Thread.sleep(50)
-        running.decrementAndGet()
-        if html.contains("erro") then throw IllegalStateException("made up")
-        CleanContent(blocks, Set.empty)
-      ,
-      Limits(manyTags = 1, manyTagsAtOnce = 1)
-    )
-    intercept[IllegalStateException](slow.normalize(article(content = Some("<p>erro</p>"))))
-    val answers = Future.sequence(Vector.fill(4)(Future(slow.normalize(article()))))
-    assertEquals(Await.result(answers, 10.seconds), Vector.fill(4)(full))
-    assertEquals(most.get, 1)
-
-  test("articles with few tags are cleaned at the same time"):
-    given ExecutionContext = ExecutionContext.global
-    // Each article waits here for the other one, so this works only in parallel.
-    val both = CyclicBarrier(2)
-    val parallel = Normalizer(
-      fakeText,
-      (_, _) =>
-        both.await(10, SECONDS)
-        CleanContent(blocks, Set.empty)
-      ,
-      Limits(manyTags = 2, manyTagsAtOnce = 1)
-    )
-    val answers = Future.sequence(Vector.fill(2)(Future(parallel.normalize(article()))))
-    assertEquals(Await.result(answers, 20.seconds), Vector.fill(2)(full))
+  test("an article with many tags is big, but not when its content is never read"):
+    val small = Normalizer(fakeText, (_, html) => fakeContent(html), Limits(manyTags = 2))
+    val content = Some("<p>ã</p><br>")
+    assert(small.isBig(article(content = content)))
+    assert(small.isBig(article(content = content, isPremium = None)))
+    assert(!small.isBig(article(content = content, isPremium = Some(true))))
+    assert(!small.isBig(article(content = Some("<p>ã</p>"))))
+    assert(!small.isBig(article(content = None)))
 
   test("warnings of the title and of the content are both kept"):
     val lost = Set(Warning.LostCharacters)

@@ -66,13 +66,37 @@ class HostileArticlesSuite extends munit.FunSuite:
     val open = formatting.map(name => s"<$name $attributes>").mkString
     s"<p>$open" + "<p>x" * (tags - formatting.size - 1)
 
-  // Almost as many points as one of 12 tags can have. This is the slowest one that we know.
+  // Each of the 12 copies has a long name to look at.
   private val longId = s"""id="${"-_a" * 263}""""
 
-  /** jsoup compares each new tag with up to 512 open ones. Only the last attribute is different. */
+  /** jsoup compares each new tag with the last ones. Only the last attribute is different. */
   private def almostEqual(tags: Int, attributes: Int): String =
     val same = (1 until attributes).map(i => s"a$i").mkString(" ")
     "<p>x" + (2 to tags).map(i => s"<b $same z$i>").mkString
+
+  private def attributes(count: Int): String = (1 to count).map(i => s"a$i").mkString(" ")
+
+  /** The slowest articles that we accept, each one slow for another reason. */
+  private def slow(limits: Limits): Vector[(String, String)] =
+    val most = limits.formatting / formatting.size
+    // Leaves room for a class and a link.
+    val rest = attributes(most - 3)
+    val nested = s"<a $rest class='x y'><b $rest><i $rest><u $rest><div><div><div>x"
+    val cells = s"<table><tr><td><a $rest class='x y'>" + "<p>x" * 6
+    Vector(
+      "a long id" -> copied(limits.tags, longId),
+      "many attributes" -> copied(limits.tags, attributes(most)),
+      "many words" -> copied(limits.tags, s"""class="${"x " * 400}" $rest"""),
+      "a very long class" -> copied(limits.tags, s"class=' ${"ad-x " * 15_000}'"),
+      "a very long style" -> copied(limits.tags, s"style='${"; display:" * 7_500}'"),
+      "a very long hidden value" -> copied(limits.tags, s"aria-hidden=' ${"x" * 75_000}'"),
+      "different tags" -> almostEqual(limits.tags, most),
+      "wrong nesting" -> nested * (limits.tags / 7),
+      "wrong ends" -> (nested + "</a></b></i></u></div></div></div>" + "<p>x" * 6) * (limits.tags / 20),
+      "links in cells" -> (copied(100, rest) + cells * (limits.tags / 10 - 10)),
+      "copies in boxes" -> ("<p>x</p>" + "<div class=share>" * 200 +
+        copied(limits.tags - 220, rest) + "golo " * 100)
+    )
 
   /** Made up, but with the markup of a real live blog with text from Word and tracked links. */
   private def liveBlog(tags: Int): String =
@@ -98,20 +122,29 @@ class HostileArticlesSuite extends munit.FunSuite:
       val limits = Limits()
       val refused = Seq(
         "<b>x<p>" * 142_857,
-        // Without the limit for formatting tags, these two keep the server busy for a long time.
-        copied(limits.tags, s"""class="${"x " * 400}""""),
+        copied(limits.tags, attributes(limits.formatting / 12 + 1)),
+        // Without the limit, this one keeps the server busy for a long time.
         almostEqual(500, 325)
       )
       for html <- refused do
         assert(html.length <= limits.content)
         assertEquals(codes(client, html), Vector.fill(calls)(Code.INVALID_ARGUMENT))
 
-      val start = System.nanoTime
-      val answers = Future(codes(client, copied(limits.tags, longId)))
-      Thread.sleep(200)
-      assertEquals(client.health(""), ServingStatus.SERVING)
-      assertEquals(Await.result(answers, 60.seconds), Vector.fill(calls)(Code.OK))
-      assert((System.nanoTime - start).nanos < 8.seconds)
+      for (name, html) <- slow(limits) do
+        assert(html.length <= limits.content && html.count(_ == '<') <= limits.tags, name)
+        val start = System.nanoTime
+        val answers = Future(codes(client, html))
+        Thread.sleep(200)
+        assertEquals(client.health(""), ServingStatus.SERVING)
+        assertEquals(Await.result(answers, 60.seconds), Vector.fill(calls)(Code.OK), name)
+        val time = (System.nanoTime - start).nanos
+        assert(time < 8.seconds, s"$name took $time")
+
+      // The most memory: all threads for big and for small articles work at the same time.
+      val big = copied(limits.tags, attributes(limits.formatting / 12))
+      val small = copied(limits.manyTags, attributes(limits.formatting / 12)) + "Ł golo " * 140_000
+      val both = Seq(big, small).map(html => Future(codes(client, html)))
+      assertEquals(Await.result(Future.sequence(both), 60.seconds).flatten.toSet, Set(Code.OK))
 
       assertEquals(client.health(""), ServingStatus.SERVING)
       assertEquals(client.call(article("<p>Golo.</p>")).map(_.blocks.size), Right(1))

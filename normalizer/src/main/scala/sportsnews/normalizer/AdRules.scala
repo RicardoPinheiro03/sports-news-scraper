@@ -13,6 +13,10 @@ final case class BoxNames(names: Set[String], patterns: Set[Regex]):
 object BoxNames:
   val empty: BoxNames = BoxNames(Set.empty, Set.empty)
 
+/** What a class or an id says about an element. The first one wins over the others. */
+enum NameKind:
+  case Article, Advert, Text, Box, Unknown
+
 /** What is not part of the article. Only data, so that a new rule needs no new code.
   *
   * Labels and lines are written in small letters, without accents and without punctuation at the
@@ -26,7 +30,9 @@ object BoxNames:
   *   classes and ids of boxes with shares, related news or perhaps ads. A box with much text is
   *   kept, because its name can also be used for a part of the article.
   * @param articleNames
-  *   classes and ids of article text. They win over the names above.
+  *   classes and ids that can only mean article text. They win over all others.
+  * @param textNames
+  *   general names, mostly of article text. They win over `boxNames`, but not over `advertNames`.
   * @param readAlsoLabels
   *   the start of a line that sends the reader to another article
   * @param adLines
@@ -37,21 +43,34 @@ final case class AdRules(
     advertNames: BoxNames,
     boxNames: BoxNames,
     articleNames: Set[String],
+    textNames: Set[String],
     readAlsoLabels: Set[String],
     adLines: Set[String]
 ):
+  /** For the whole value of a `class` or an `id`. */
+  def kindOf(value: String): NameKind =
+    AdRules.namesOf(value).map(kindOfName).minByOption(_.ordinal).getOrElse(NameKind.Unknown)
+
+  private def kindOfName(name: String): NameKind =
+    if articleNames(name) then NameKind.Article
+    else if advertNames.contains(name) then NameKind.Advert
+    else if textNames(name) then NameKind.Text
+    else if boxNames.contains(name) then NameKind.Box
+    else NameKind.Unknown
+
   def ++(other: AdRules): AdRules = AdRules(
     elements ++ other.elements,
     advertNames ++ other.advertNames,
     boxNames ++ other.boxNames,
     articleNames ++ other.articleNames,
+    textNames ++ other.textNames,
     readAlsoLabels ++ other.readAlsoLabels,
     adLines ++ other.adLines
   )
 
 object AdRules:
   val empty: AdRules =
-    AdRules(Set.empty, BoxNames.empty, BoxNames.empty, Set.empty, Set.empty, Set.empty)
+    AdRules(Set.empty, BoxNames.empty, BoxNames.empty, Set.empty, Set.empty, Set.empty, Set.empty)
 
   val general: AdRules = AdRules(
     elements = Set(
@@ -94,6 +113,7 @@ object AdRules:
         "(div-)?gpt-ad(-.*)?".r,
         "google-ads?-(iframe|container|slot|\\d).*".r,
         "(ad|publicidade)-(banner|block|box|container|placeholder|slot|unit|wrapper)(-\\d+)?".r,
+        "ad-(top|bottom|middle|sidebar)(-\\d+)?".r,
         "publicidade-\\d+".r
       )
     ),
@@ -161,10 +181,6 @@ object AdRules:
       "article-content",
       "article-text",
       "articlebody",
-      "body",
-      "content",
-      "conteudo",
-      "corpo",
       "corpo-artigo",
       "corpo-noticia",
       "entry-content",
@@ -175,10 +191,9 @@ object AdRules:
       "post-body",
       "post-content",
       "story-body",
-      "text",
-      "texto",
       "texto-noticia"
     ),
+    textNames = Set("body", "content", "conteudo", "corpo", "text", "texto"),
     readAlsoLabels = Set(
       "leia ainda",
       "leia mais",
@@ -210,10 +225,9 @@ object AdRules:
 
   def forWebsite(website: String): AdRules = general ++ extras.getOrElse(website, empty)
 
-  /** The classes and the id of an element, in the form of [[BoxNames]]. */
-  def namesOf(classes: String, id: String): Vector[String] =
-    s"$classes $id".toLowerCase
-      .split("\\s+")
-      .toVector
-      .filter(_.nonEmpty)
-      .map(_.replaceAll("[-_]+", "-"))
+  /** The names in a class or an id, in the form of [[BoxNames]]. */
+  def namesOf(value: String): Vector[String] =
+    spaces.split(value.toLowerCase).toVector.filter(_.nonEmpty).map(dashes.replaceAllIn(_, "-"))
+
+  private val spaces = "\\s+".r
+  private val dashes = "[-_]+".r

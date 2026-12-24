@@ -256,7 +256,8 @@ class ContentCleanerTest extends munit.FunSuite:
     "pub-date",
     "social-media-post",
     "ad article-body",
-    "publicidade texto"
+    "publicidade article-text",
+    "related texto"
   ).foreach: name =>
     checkKept(s"a box with the class '$name'", s"<div class='$name'><p>Texto</p></div>")(
       Paragraph("Texto")
@@ -278,6 +279,15 @@ class ContentCleanerTest extends munit.FunSuite:
   )
   checkRemoved("an advert with much text", s"<div class='publicidade'><p>$longText</p></div>")
   checkRemoved("a heading in an ad box", "<div id='div-gpt-ad-123-0'><h2>lixo</h2></div>")
+
+  checkRemoved("an advert with a general name", "<div class='ad-container content'>lixo</div>")
+  checkRemoved("an advert with a general id", "<div class='ad-top' id='body'>lixo</div>")
+  checkKept("a box with a general name", "<div class='related content'>Um golo.</div>")(
+    Paragraph("Um golo.")
+  )
+  checkKept("an article name with an advert name", "<div class='ad-slot article-body'>Um.</div>")(
+    Paragraph("Um.")
+  )
 
   test("the root element is never removed because of its attributes"):
     val html = "\n<div class='ad related' id='pub' style='display:none' hidden><p>Olá</p></div>\n"
@@ -383,6 +393,11 @@ class ContentCleanerTest extends munit.FunSuite:
     "subheadings that are only links after a label",
     "<h2>Leia também</h2><h3><a>Um</a></h3><p><a>Dois</a></p><h3><a>Três</a></h3>"
   )
+  checkKept(
+    "a linked subheading after a label in a paragraph",
+    "<p>Leia também:</p><p><a>Outra notícia</a></p><h2><a href=\"#onze\">O onze do Benfica</a></h2>" +
+      "<p><a>Fim.</a></p>"
+  )(Subheading("O onze do Benfica"), Paragraph("Fim."))
   checkKept("a normal subheading after a label", "<h2>Leia também</h2><h3>O <a>jogo</a></h3>")(
     Subheading("O jogo")
   )

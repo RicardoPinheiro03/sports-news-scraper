@@ -46,6 +46,7 @@ class NormalizerServerSuite extends munit.FunSuite:
     val server = NormalizerServer.start(
       0,
       normalizer.normalize,
+      normalizer.isBig,
       line =>
         val _ = lines.add(line)
       ,
@@ -193,6 +194,28 @@ class NormalizerServerSuite extends munit.FunSuite:
       for (text, answer) <- sent do
         assertEquals(Await.result(answer, 20.seconds).blocks.head.getParagraph.text, text)
 
+  test("only 3 big articles run at the same time, and small ones don't wait for them"):
+    val big = "<br>" * 501
+    val running3 = CountDownLatch(3)
+    val release = CountDownLatch(1)
+    val running = AtomicInteger()
+    val most = AtomicInteger()
+    val slow: Clean = html =>
+      if html == big then
+        most.accumulateAndGet(running.incrementAndGet(), math.max(_, _))
+        running3.countDown()
+        release.await(20, SECONDS)
+        running.decrementAndGet()
+      simple(html)
+    withServer(slow, cpus = 4): server =>
+      val waiting = Vector.fill(6)(server.client.send(free(big)))
+      assert(running3.await(10, SECONDS))
+      assert(Await.result(server.client.send(free()), 5.seconds).blocks.nonEmpty)
+      assert(waiting.forall(!_.isCompleted))
+      release.countDown()
+      for answer <- waiting do assertEquals(Await.result(answer, 10.seconds).blocks.size, 4)
+      assertEquals(most.get, 3)
+
   test("health is SERVING, also while all cleaners are busy"):
     val started = CountDownLatch(1)
     val release = CountDownLatch(1)
@@ -274,5 +297,10 @@ class NormalizerServerSuite extends munit.FunSuite:
   test("a port that is in use gives an error at the start"):
     withServer(simple): running =>
       intercept[IOException](
-        NormalizerServer.start(running.port, _ => Left(NormalizeError.NoContent), _ => ())
+        NormalizerServer.start(
+          running.port,
+          _ => Left(NormalizeError.NoContent),
+          _ => false,
+          _ => ()
+        )
       )

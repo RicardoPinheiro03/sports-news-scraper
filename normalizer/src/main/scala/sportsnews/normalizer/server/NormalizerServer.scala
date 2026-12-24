@@ -39,22 +39,29 @@ object NormalizerServer:
   // Each article in progress needs memory, and the limits were measured with this many. Without
   // this, a small container on a machine with many CPUs would run out of memory.
   private val maxCleaners = 4
+  private val maxBigCleaners = 3
 
-  /** The number of threads that clean articles. */
+  /** The number of threads that clean small articles. */
   def cleaners(cpus: Int): Int = math.min(cpus, maxCleaners)
 
   /** Port 0 takes any free port. */
   def start(
       port: Int,
       normalize: RawArticle => Either[NormalizeError, CleanArticle],
+      isBig: RawArticle => Boolean,
       log: String => Unit,
       cpus: Int = Runtime.getRuntime.availableProcessors
   ): NormalizerServer =
+    // Big articles get their own threads, so that small ones never wait for them.
     val cleaning = Executors.newFixedThreadPool(cleaners(cpus))
+    val cleaningBig = Executors.newFixedThreadPool(math.min(cpus, maxBigCleaners))
     // gRPC gets its own threads, so that health checks are answered while all cleaners are busy.
     val calls = Executors.newFixedThreadPool(2)
-    val executor =
-      ExecutionContext.fromExecutor(cleaning, error => log(CallLog.describe(error)))
+    def executor(pool: ExecutorService) =
+      ExecutionContext.fromExecutor(pool, error => log(CallLog.describe(error)))
+    val small = executor(cleaning)
+    val big = executor(cleaningBig)
+    val pools = Seq(cleaning, cleaningBig, calls)
     val health = HealthStatusManager()
     val server = NettyServerBuilder
       .forPort(port)
@@ -62,21 +69,23 @@ object NormalizerServer:
       .maxInboundMessageSize(maxMessageBytes)
       // More calls than this wait at the client, so that they don't fill our memory.
       .maxConcurrentCallsPerConnection(cleaners(cpus) * 4)
-      .addService(Contract.bind(handler(normalize, log, executor), executor))
+      .addService(
+        Contract.bind(handler(normalize, log, raw => if isBig(raw) then big else small), small)
+      )
       .addService(health.getHealthService)
       .build()
     try server.start()
     catch
       case error: Throwable =>
-        Seq(cleaning, calls).foreach(_.shutdownNow())
+        pools.foreach(_.shutdownNow())
         throw error
     health.setStatus(Contract.serviceName, ServingStatus.SERVING)
-    NormalizerServer(server, health, Seq(cleaning, calls))
+    NormalizerServer(server, health, pools)
 
   private def handler(
       normalize: RawArticle => Either[NormalizeError, CleanArticle],
       log: String => Unit,
-      executor: ExecutionContext
+      executorFor: RawArticle => ExecutionContext
   )(raw: RawArticle): Future[CleanArticle] =
     val start = System.nanoTime()
     val call = Context.current()
@@ -89,7 +98,7 @@ object NormalizerServer:
       val milliseconds = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
       log(CallLog.line(raw.website, code, result.toOption, milliseconds))
       result.fold(status => throw status.asException(), identity)
-    }(using executor)
+    }(using executorFor(raw))
 
   private def answer(
       normalize: RawArticle => Either[NormalizeError, CleanArticle],

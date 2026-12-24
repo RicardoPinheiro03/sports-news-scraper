@@ -4,7 +4,8 @@ class AdRulesTest extends munit.FunSuite:
 
   private val rules = AdRules.general
 
-  private def names(classes: String, id: String = "") = AdRules.namesOf(classes, id)
+  private def names(classes: String, id: String = "") =
+    AdRules.namesOf(classes) ++ AdRules.namesOf(id)
   private def isAdvert(classes: String) = names(classes).exists(rules.advertNames.contains)
   private def isBox(classes: String) = names(classes).exists(rules.boxNames.contains)
 
@@ -27,7 +28,12 @@ class AdRulesTest extends munit.FunSuite:
     "div-gpt-ad-123-0",
     "gpt-ad",
     "banner-publicidade",
-    "publicidade-1"
+    "publicidade-1",
+    "ad-top",
+    "ad_bottom",
+    "ad-middle",
+    "ad-sidebar",
+    "ad-top-2"
   ).foreach(name => test(s"'$name' can only be an advert")(assert(isAdvert(name))))
 
   List(
@@ -60,11 +66,23 @@ class AdRulesTest extends munit.FunSuite:
     "tag-responsabilidade-social",
     "social-media-post",
     "social-embed",
+    "ad-topico",
     "comentarios-de-amorim",
     "publicidade-enganosa",
     "google-ads-vence-processo",
     "tag-publicidade category-social"
   ).foreach(name => test(s"'$name' is not a box")(assert(!isAdvert(name) && !isBox(name))))
+
+  test("the clearest name wins"):
+    val cases = List(
+      "ad-slot article-body" -> NameKind.Article,
+      "content ad-container" -> NameKind.Advert,
+      "related Content" -> NameKind.Text,
+      "x related" -> NameKind.Box,
+      "x" -> NameKind.Unknown,
+      "" -> NameKind.Unknown
+    )
+    for (value, kind) <- cases do assertEquals(rules.kindOf(value), kind, value)
 
   test("both websites and an unknown one use the general rules"):
     List("abola", "record", "outro", "").foreach: website =>
@@ -76,6 +94,7 @@ class AdRulesTest extends munit.FunSuite:
       BoxNames(Set("anuncio"), Set("anuncio-\\d+".r)),
       BoxNames(Set("caixa"), Set.empty),
       Set("materia"),
+      Set("miolo"),
       Set("a seguir"),
       Set("fim")
     )
@@ -83,7 +102,8 @@ class AdRulesTest extends munit.FunSuite:
     assert(both.elements("x-box") && both.elements("script"))
     assert(both.advertNames.contains("anuncio-7") && both.advertNames.contains("ad-slot"))
     assert(both.boxNames.contains("caixa") && both.boxNames.contains("ad"))
-    assert(both.articleNames("materia") && both.articleNames("texto"))
+    assert(both.articleNames("materia") && both.articleNames("article-body"))
+    assert(both.textNames("miolo") && both.textNames("texto"))
     assert(both.readAlsoLabels("a seguir") && both.readAlsoLabels("leia mais"))
     assert(both.adLines("fim") && both.adLines("pub"))
 
@@ -92,5 +112,6 @@ class AdRulesTest extends munit.FunSuite:
       assert(label.matches("[a-z]+( [a-z]+)*"), label)
 
   test("names are written in the form that the page names are compared in"):
-    val all = rules.advertNames.names ++ rules.boxNames.names ++ rules.articleNames
+    val all =
+      rules.advertNames.names ++ rules.boxNames.names ++ rules.articleNames ++ rules.textNames
     all.foreach(name => assertEquals(names(name), Vector(name)))

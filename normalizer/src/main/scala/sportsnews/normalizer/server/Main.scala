@@ -31,7 +31,8 @@ object Main:
 
   private def serve(normalizer: Normalizer)(settings: Settings): Int =
     try
-      val server = NormalizerServer.start(settings.port, normalizer.normalize, out.println)
+      val server =
+        NormalizerServer.start(settings.port, normalizer.normalize, normalizer.isBig, out.println)
       // Java runs this on SIGTERM, and ends when it is done.
       Runtime.getRuntime.addShutdownHook(Thread(() => server.stop(patience)))
       out.println(s"normalizer started on port ${server.port}")

@@ -3,6 +3,7 @@ package sportsnews.normalizer
 import org.jsoup.nodes.{DataNode, Document, Element, Node, TextNode}
 import org.jsoup.parser.Parser
 
+import java.util.HashMap
 import scala.jdk.CollectionConverters.*
 
 /** A piece of text from the page.
@@ -144,6 +145,10 @@ private[normalizer] object ArticleHtml:
     Option.when(elements.sizeIs == 1 && !hasLooseText)(elements.head)
 
   private final class Reader(rules: AdRules, root: Option[Element]):
+    // jsoup can copy one formatting tag into thousands of paragraphs. The copies share their text.
+    private val kindOf = Remembered(rules.kindOf)
+    private val hidesInStyle = Remembered(displayNone.matches)
+    private val isTrue = Remembered(_.trim.equalsIgnoreCase("true"))
 
     def readAll(nodes: Iterable[Node], context: Context, out: Vector[Token]): Vector[Token] =
       nodes.foldLeft(out)((tokens, node) => read(node, context, tokens))
@@ -222,11 +227,16 @@ private[normalizer] object ArticleHtml:
         out :+ Part(Draft.Line(context.kind, spans))
 
     private def looksLikeAd(element: Element): Boolean =
-      val names = AdRules.namesOf(element.className, element.id)
-      !names.exists(rules.articleNames) && (
-        names.exists(rules.advertNames.contains) ||
-          (names.exists(rules.boxNames.contains) && !hasMuchText(element))
-      )
+      // Not className, because it makes a new text for each copy.
+      val kinds = Vector(kindOf(element.attr("class")), kindOf(element.id))
+      kinds.minBy(_.ordinal) match
+        case NameKind.Advert => true
+        case NameKind.Box    => !hasMuchText(element)
+        case _               => false
+
+    private def isHidden(element: Element): Boolean =
+      element.hasAttr("hidden") || isTrue(element.attr("aria-hidden")) ||
+        hidesInStyle(element.attr("style"))
 
     private def hasMuchText(box: Element): Boolean =
       def roomAfter(room: Int, node: Node): Int = node match
@@ -255,10 +265,12 @@ private[normalizer] object ArticleHtml:
 
   private val displayNone = "(?i)(^|;)\\s*display\\s*:\\s*none\\s*(!|;|$)".r.unanchored
 
-  private def isHidden(element: Element): Boolean =
-    element.hasAttr("hidden") ||
-      element.attr("aria-hidden").trim.equalsIgnoreCase("true") ||
-      displayNone.matches(element.attr("style"))
+  /** Does the work only once for each text. Java's map stays fast with texts that were chosen to
+    * have the same hash.
+    */
+  private final class Remembered[A](find: String => A):
+    private val known = HashMap[String, A]()
+    def apply(text: String): A = known.computeIfAbsent(text, find(_))
 
   private val space = Span(" ", linked = false, inAdBox = false)
   private val lineBreak = space.copy(isBreak = true)

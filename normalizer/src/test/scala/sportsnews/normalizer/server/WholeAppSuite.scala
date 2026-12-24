@@ -12,7 +12,7 @@ class WholeAppSuite extends munit.FunSuite:
 
   private def withClient(test: TestClient => Unit): Unit =
     val normalizer = Normalizer(TextCleaner.clean, ContentCleaner.clean)
-    val server = NormalizerServer.start(0, normalizer.normalize, _ => ())
+    val server = NormalizerServer.start(0, normalizer.normalize, normalizer.isBig, _ => ())
     val client = TestClient(server.port)
     try test(client)
     finally

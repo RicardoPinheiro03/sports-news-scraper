@@ -16,51 +16,59 @@ object ContentCleaner:
       parts.flatMap((_, warnings) => warnings).toSet
     )
 
-  /** @param afterLabel
-    *   the part before was a "read also" label, or a link under one. So links are part of it too.
-    */
-  private final case class Kept(drafts: Vector[Draft], afterLabel: Boolean)
+  /** The "read also" label above a part. There can be links between them, which are part of it. */
+  private enum Label:
+    case Nothing, InText, InHeading
+
+  private final case class Kept(drafts: Vector[Draft], label: Label)
 
   private def withoutPromotions(drafts: Vector[Draft], rules: AdRules): Vector[Draft] =
     drafts
-      .foldLeft(Kept(Vector.empty, afterLabel = false)) { (state, draft) =>
-        promotion(draft, state.afterLabel, rules) match
-          case Some(afterLabel) => state.copy(afterLabel = afterLabel)
-          case None             =>
-            val (kept, afterLabel) = withoutPromotionLines(draft, rules)
-            Kept(state.drafts ++ kept, afterLabel)
+      .foldLeft(Kept(Vector.empty, Label.Nothing)) { (state, draft) =>
+        promotion(draft, state.label, rules) match
+          case Some(label) => state.copy(label = label)
+          case None        =>
+            val (kept, label) = withoutPromotionLines(draft, rules)
+            Kept(state.drafts ++ kept, label)
       }
       .drafts
 
-  /** Nothing if the draft is article text. Otherwise, whether the links after it go away too. */
-  private def promotion(draft: Draft, afterLabel: Boolean, rules: AdRules): Option[Boolean] =
+  /** Nothing if the draft is article text. Otherwise, the label for the parts after it. */
+  private def promotion(draft: Draft, label: Label, rules: AdRules): Option[Label] =
     draft match
-      case Draft.Items(items, _)   => Option.when(afterLabel && items.forall(isOnlyLinks))(true)
+      case Draft.Items(items, _) =>
+        Option.when(label != Label.Nothing && items.forall(isOnlyLinks))(label)
       case Draft.Line(kind, spans) =>
-        val label = asLabel(joined(spans))
-        if rules.readAlsoLabels(label) then Some(true)
-        else if afterLabel && kind != LineKind.Quote && isOnlyLinks(spans) then Some(true)
-        else if rules.adLines(label) || isLabelWithLink(spans, rules.readAlsoLabels) then
-          Some(false)
+        // A linked subheading under a label in a paragraph belongs to the article again.
+        val canFollow = kind match
+          case LineKind.Paragraph  => label != Label.Nothing
+          case LineKind.Subheading => label == Label.InHeading
+          case LineKind.Quote      => false
+        val line = asLabel(joined(spans))
+        if rules.readAlsoLabels(line) then
+          Some(if kind == LineKind.Subheading then Label.InHeading else Label.InText)
+        else if canFollow && isOnlyLinks(spans) then Some(label)
+        else if rules.adLines(line) || isLabelWithLink(spans, rules.readAlsoLabels) then
+          Some(Label.Nothing)
         else None
 
-  /** Looks at each line between two `br`. The flag is the same as in [[Kept]]. */
-  private def withoutPromotionLines(draft: Draft, rules: AdRules): (Option[Draft], Boolean) =
+  /** Looks at each line between two `br`. The label is the same as in [[Kept]]. */
+  private def withoutPromotionLines(draft: Draft, rules: AdRules): (Option[Draft], Label) =
     draft match
       case Draft.Line(kind, spans) if spans.exists(_.isBreak) =>
         val lines = splitAtBreaks(spans)
         val texts = lines.map(line => cleaned(joined(line)))
-        val (kept, afterLabel) = lines.indices.foldLeft((Vector.empty[Int], false)) {
-          case ((kept, afterLabel), i) =>
+        val (kept, label) = lines.indices.foldLeft((Vector.empty[Int], Label.Nothing)) {
+          case ((kept, label), i) =>
             val before = Option.when(kept.lastOption.contains(i - 1))(texts(i - 1))
-            promotion(Draft.Line(kind, lines(i)), afterLabel, rules)
+            promotion(Draft.Line(kind, lines(i)), label, rules)
               .filter(_ => standsAlone(texts(i), before, texts.lift(i + 1))) match
-              case Some(isAfterLabel) => (kept, isAfterLabel)
-              case None               => (kept :+ i, false)
+              case Some(next) => (kept, next)
+              case None       => (kept :+ i, Label.Nothing)
         }
         val left = kept.map(lines).reduceOption((above, below) => above ++ below)
-        (left.map(Draft.Line(kind, _)), afterLabel)
-      case _ => (Some(draft), false)
+        (left.map(Draft.Line(kind, _)), label)
+      case _ => (Some(draft), Label.Nothing)
 
   /** Each line keeps the break before it, which becomes a space. Lines without text go away. */
   private def splitAtBreaks(spans: Vector[Span]): Vector[Vector[Span]] =

@@ -36,6 +36,6 @@ enum NormalizeError(val message: String):
   case TooManyTags(limit: Int) extends NormalizeError(s"content has more than $limit HTML tags")
   case TooManyAttributes
       extends NormalizeError(
-        "the formatting tags of the content have too many or too long attributes"
+        "the formatting tags of the content have too many attributes"
       )
   case NoContent extends NormalizeError("a free article has no content after cleaning")

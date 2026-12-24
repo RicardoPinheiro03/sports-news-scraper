@@ -45,7 +45,7 @@ A wrong value stops the app at the start, with a clear error.
 | gRPC code | Meaning | Try again? |
 |---|---|---|
 | `OK` | The clean title and parts. A premium article has only a title. | |
-| `INVALID_ARGUMENT` | The title is empty, or longer than 1,000 characters, or the content is longer than 1,000,000 characters has more than 5,000 HTML tags, or has formatting tags with too many or too long attributes (see Limits) | No |
+| `INVALID_ARGUMENT` | The title is empty, or longer than 1,000 characters, or the content is longer than 1,000,000 characters, has more than 5,000 HTML tags, or has formatting tags with too many attributes (see Limits) | No |
 | `FAILED_PRECONDITION` | No text was left in the content. The page layout has probably changed. | No, check the website first |
 | `RESOURCE_EXHAUSTED` | The message is larger than 4 MB | No |
 | `INTERNAL` | A bug in the normalizer. The log shows where. | Yes, a few times |
@@ -61,19 +61,19 @@ The server also has the standard health service, `grpc.health.v1.Health`. The co
 | Title | 1,000 characters | No real title is longer |
 | Content | 1,000,000 characters | Time and memory |
 | HTML tags in the content | 5,000 | Time and memory |
-| The 12 largest formatting tags together | 10,000 points | The HTML reader copies up to 12 open formatting tags, with all their attributes, into each new paragraph. So a small article can need much memory and time. |
-| Articles with more than 500 tags | 3 at the same time | The others wait for their turn, and a small article can still be cleaned |
-| Articles in progress | 1 for each CPU, at most 4 | Each one needs memory |
+| Attributes of the largest link and the 12 largest other formatting tags together | 300 | The HTML reader copies up to 12 open formatting tags, with all their attributes, into each new paragraph. So a small article can need much memory and time. |
+| Big articles (more than 500 tags) in progress | 1 for each CPU, at most 3 | Each one needs memory. The others wait for their turn. |
+| Small articles in progress | 1 for each CPU, at most 4 | They have their own threads, so they never wait for a big article |
 
 The normalizer counts each `<` as a tag, so an opening and a closing tag are two. A real article has a few hundred, and a long live blog can have a few thousand.
 
-Formatting tags are `a`, `b`, `big`, `code`, `em`, `font`, `i`, `nobr`, `s`, `small`, `strike`, `strong`, `tt` and `u`. Each attribute gives 30 points, each of its characters 1 point, and each space in its value 30 points. In a `style`, spaces give only 1 point. In a `href`, nothing but the 30 points counts, because we never read it. So `<strong style="font-size: 12pt">` has 53 points, and text from Word or a long tracked link is no problem. Other tags, such as images, have no points.
+Formatting tags are `a`, `b`, `big`, `code`, `em`, `font`, `i`, `nobr`, `s`, `small`, `strike`, `strong`, `tt` and `u`. Only the number of attributes counts, not how long they are: the copies share their text, and the normalizer looks at each different text only once. Only one link counts, because the HTML reader closes the open link when a new one starts. A real tag has a few attributes, so 300 is far away, also for links with many `data-` attributes.
 
-`FormattingTags` counts in the raw HTML, before the HTML reader uses any memory. It can count too much, for example for a tag in a comment, but never too little. This limit is for every article, because 8 hostile ones with only 1,000 tags also took about 30 seconds.
+`FormattingTags` counts in the raw HTML, before the HTML reader uses any memory. It can count too much, for example for a tag in a comment, but never too little. This limit is for every article, big or small.
 
 The content of a premium article is never read, so its tags are not counted.
 
-The numbers were measured with 4 CPUs and the memory of a container of 512 MB: 8 of the worst articles that we know, sent at the same time, were all cleaned in less than 6 seconds. For 8 live blogs of 5,000 tags it was less than 2 seconds. Java gets half of the memory for its objects. The rest is for Java itself, the network and the health check, which is a second small Java. Measure again before you raise a limit or give the container less memory.
+The numbers were measured with 4 CPUs and the memory of a container of 512 MB: 8 of the worst articles that we know, sent at the same time, were all cleaned in less than 2 seconds, also with only 2 CPUs. `HostileArticlesSuite` has these articles. Java gets half of the memory for its objects. The rest is for Java itself, the network and the health check, which is a second small Java. Measure again before you raise a limit or give the container less memory.
 
 ## Log
 
@@ -92,10 +92,10 @@ A message that is too large never reaches our code. For that, gRPC writes its ow
 | `TextCleaner` | Cleans one line of text |
 | `ContentCleaner` | Turns the HTML into clean parts |
 | `Normalizer` | The rules: size limits, premium articles, empty articles |
-| `FormattingTags` | Finds formatting tags that would need too much memory |
+| `FormattingTags` | Finds formatting tags with too many attributes |
 | `server/Contract` | The only file that knows the code generated from `contracts/` |
 | `server/NormalizerServer` | The gRPC server: threads, errors, health and stopping |
 | `server/Commands` | The commands `health` and `clean` |
 
-- The normalizer uses one cleaning thread for each CPU, but at most 4. Health checks have their own threads, so they are answered when all cleaners are busy.
+- The normalizer uses one cleaning thread for each CPU, but at most 4, and at most 3 more for big articles. Health checks have their own threads, so they are answered when all cleaners are busy.
 - When it is asked to stop, it takes no new calls and gives the running ones up to 20 seconds.
