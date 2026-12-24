@@ -31,6 +31,58 @@ Do not do work outside the task. Write extra ideas in the "Later" section of `RO
 - If Sonnet gets stuck, or the task becomes large, move to Opus.
 - If you run on the wrong model for the task, tell the owner before you start.
 
+## Agent teams
+
+Use this for a feature from `ROADMAP.md`. A small edit does not need a team. The agents are in `.claude/agents/`.
+
+- The **build orchestrator** gives each piece of a feature to one builder. It does not write feature code.
+- A builder works on one piece of one component, and edits only that component's folder.
+- Agents send messages only to agents of the same component. Anything else goes through an orchestrator.
+- Only the build orchestrator changes `contracts/`, because components share it.
+- The **review orchestrator** sends each change to the reviewer of that component. Reviewers read only that component and `contracts/`, and never edit files.
+- Two hooks in `.claude/hooks/` block wrong edits and wrong messages. They do not see file changes made with Bash, so the build orchestrator also checks the changed files.
+
+### Where an orchestrator runs
+
+An orchestrator must be able to start other agents. In Claude's cloud, a sub-agent cannot start another sub-agent. So the main session does the job of the orchestrator itself: it reads the file of that orchestrator in `.claude/agents/` and follows it. The hooks do not limit the main session, so it must keep to the rules above. Builders and reviewers are always separate agents.
+
+On a computer, you can also start one directly, for example with `claude --agent build-orchestrator`.
+
+### Choose the model
+
+Give 0, 1 or 2 points for each question, and add them.
+
+| Question | 0 points | 2 points |
+|---|---|---|
+| How much changes? | 1 to 3 files | Many files or a new module |
+| Is the task clear? | Clear acceptance criteria | Open design questions |
+| What if it goes wrong? | Easy to fix | Lost data, a security problem or a blocked website |
+| Is it hard to test? | Simple input and output | Time, network or parallel work |
+| Is it new? | Similar code exists | First of its kind |
+
+| Total | Model |
+|---|---|
+| 0 to 3 | Sonnet |
+| 4 to 6 | Opus plans, Sonnet builds |
+| 7 to 10 | Opus |
+
+- Security work and `contracts/` always use Opus. The orchestrators and reviewers also use Opus.
+- If Sonnet fails the review twice, the piece moves to Opus.
+
+### Choose the number of agents
+
+Count the pieces that change different files and do not wait for each other. Use one builder for each piece, and at most 3 at the same time. A hard feature with one piece still gets one builder.
+
+### Review steps
+
+The session that the owner talks to is the main session. It runs these steps in order.
+
+1. Build: the build orchestrator finishes, and all checks pass.
+2. Verify: the reviewer runs the app and proves that the feature works. It uses fake data, not the live websites.
+3. Code-review: the reviewer reads the changes and looks for bugs and security problems.
+4. Problems go back to a builder. After 3 rounds without success, ask the owner.
+5. Fill in the review columns in `docs/agent-log.md`. The owner merges.
+
 ## Commands
 
 These are for the scraper. Run them in the `scraper/` folder, after task T01 is done. Each new app adds its own commands here.
