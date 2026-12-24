@@ -6,8 +6,48 @@ spring:
       enabled: true
   main:
     banner-mode: "off"
+  web:
+    resources:
+      # There are no files to serve, so every unknown address gives 404.
+      add-mappings: false
 
 server:
   shutdown: graceful
   # The frontend's web server passes on the original address.
   forward-headers-strategy: framework
+  tomcat:
+    # Also the longest wait for a client that does not read its answer, such as a slow live stream.
+    connection-timeout: 60s
+
+app:
+  # The leagues that work as a filter. The club ids are the tags of the scraper.
+  leagues:
+    - id: primeira-liga
+      name: Primeira Liga
+      clubs:
+        - academico-de-viseu
+        - alverca
+        - arouca
+        - benfica
+        - braga
+        - casa-pia
+        - estoril
+        - estrela-da-amadora
+        - famalicao
+        - gil-vicente
+        - maritimo
+        - moreirense
+        - nacional
+        - porto
+        - rio-ave
+        - santa-clara
+        - sporting
+        - vitoria-de-guimaraes
+  # The live stream of new articles.
+  live:
+    heartbeat: 20s
+    max-duration: 30m
+    max-streams: 1000
+    max-streams-per-user: 10
+    # Events that wait for one client. A client with more is too slow and is disconnected.
+    queue-size: 100
