@@ -2,7 +2,7 @@
 
 The news feed of the app, built with React and TypeScript. It has a menu with the three big clubs and the competitions that the backend knows, a login button, and sign-out. The backend says where each article opens: in the app, at `/artigo/<id>`, or on the newspaper's website, for example for a premium article. It works on phones and computers, in light and dark mode. The interface is in Portuguese.
 
-The backend is not ready yet. So `npm run dev` shows made-up news, and the login button only says that sign-in is not ready.
+`npm run dev` shows made-up news, so you can work without the [backend](../backend/README.md). There, the login button only shows a message.
 
 ## Start
 
@@ -12,6 +12,8 @@ You need Node.js 22.12 or newer. Run everything in this folder.
 npm ci
 npm run dev
 ```
+
+The development server does not pass requests on to a backend. To see real news, run `npm run build` and serve the folder `dist` as described in "The web server".
 
 ## Browsers
 
@@ -39,7 +41,7 @@ npm run e2e -- --trace off
 
 ## The API
 
-The API is described in `contracts/api/openapi.yaml`. That file comes with the pull request of the backend. The app checks each answer: a field that the app uses must be there and be right, and an unknown field is ignored.
+The API is described in [openapi.yaml](../contracts/api/openapi.yaml). The app checks each answer: a field that the app uses must be there and be right, and an unknown field is ignored.
 
 | Address                     | The app uses it for                                      |
 | --------------------------- | -------------------------------------------------------- |
@@ -60,6 +62,24 @@ The API is described in `contracts/api/openapi.yaml`. That file comes with the p
 - Open point: when the session has already ended, "Sair" gets a 401 without `redirectTo`. The user is then signed out of the app, but not of Keycloak, so the next "Entrar" may not ask for a password.
 
 The app does not use these parts of the API yet: live news (`/api/v1/articles/live`), the time of the last check (`/api/v1/websites`), and the search, dates and newspaper filter of the feed.
+
+## Code
+
+All files are in `src/`.
+
+| File                                       | Job                                                         |
+| ------------------------------------------ | ----------------------------------------------------------- |
+| `main.tsx`, `App.tsx`                      | Start the app, and choose the page from the address         |
+| `api/http.ts`, `api/session.ts`            | Call the backend                                            |
+| `api/parse.ts`                             | Checks the answers                                          |
+| `api/demo.ts`                              | The made-up news                                            |
+| `components/`                              | The feed, one article, the menu and the account             |
+| `filters.ts`, `lists.ts`                   | The three clubs, the address of a filter, leagues and clubs |
+| `feedMemory.ts`                            | Keeps the feed and the place for the way back               |
+| `links.ts`                                 | Which links may open                                        |
+| `styles.css`, `account.css`, `article.css` | The look, in light and dark mode                            |
+
+There is no router and no state library. The only runtime dependencies are `react` and `react-dom`.
 
 ## The web server
 

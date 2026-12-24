@@ -2,6 +2,12 @@
 
 The normalizer gets one newspaper article, as a raw title and the raw HTML of the article part. It gives back the same words, in the same order, as plain text parts: paragraph, subheading, quote and list.
 
+The [middleware](../middleware/README.md) calls it with gRPC. The format is in [normalizer.proto](../contracts/normalizer/v1/normalizer.proto).
+
+```text
+ raw title and HTML ---> size limits ---> clean the title ---> clean the content ---> title and parts
+```
+
 It removes only what is not part of the article, such as ads. It never rewrites, shortens or guesses text. It keeps nothing: no database and no files.
 
 ## Run and test
@@ -73,7 +79,7 @@ Formatting tags are `a`, `b`, `big`, `code`, `em`, `font`, `i`, `nobr`, `s`, `sm
 
 The content of a premium article is never read, so its tags are not counted.
 
-The numbers were measured with 4 CPUs and the memory of a container of 512 MB: 8 of the worst articles that we know, sent at the same time, were all cleaned in less than 2 seconds, also with only 2 CPUs. `HostileArticlesSuite` has these articles. Java gets half of the memory for its objects. The rest is for Java itself, the network and the health check, which is a second small Java. Measure again before you raise a limit or give the container less memory.
+The numbers were measured with 4 CPUs and the memory of a container of 512 MB: 8 of the articles in `HostileArticlesSuite`, sent at the same time, were all cleaned in less than 2 seconds, also with only 2 CPUs. One worse case is known, see "Known gaps". Java gets half of the memory for its objects. The rest is for Java itself, the network and the health check, which is a second small Java. Measure again before you raise a limit or give the container less memory.
 
 ## Log
 
@@ -89,8 +95,11 @@ A message that is too large never reaches our code. For that, gRPC writes its ow
 
 | File | Job |
 |---|---|
-| `TextCleaner` | Cleans one line of text |
-| `ContentCleaner` | Turns the HTML into clean parts |
+| `TextCleaner` | Cleans one line of text: HTML codes, spaces, hidden characters and accents |
+| `Mojibake` | Repairs broken letters, such as `JosÃ©`, only when it is certain |
+| `ArticleHtml` | Reads the HTML and finds the parts |
+| `ContentCleaner` | Turns the HTML into clean parts, without ads and "Leia também" links |
+| `AdRules` | The lists of what is an ad, for all websites and for one |
 | `Normalizer` | The rules: size limits, premium articles, empty articles |
 | `FormattingTags` | Finds formatting tags with too many attributes |
 | `server/Contract` | The only file that knows the code generated from `contracts/` |
@@ -99,3 +108,10 @@ A message that is too large never reaches our code. For that, gRPC writes its ow
 
 - The normalizer uses one cleaning thread for each CPU, but at most 4, and at most 3 more for big articles. Health checks have their own threads, so they are answered when all cleaners are busy.
 - When it is asked to stop, it takes no new calls and gives the running ones up to 20 seconds.
+- In doubt, the text stays. Losing real words is worse than showing an ad.
+
+## Known gaps
+
+- The ad rules were tested only with made-up HTML. The lists for A Bola and Record are empty until we see their real pages.
+- An article with thousands of unfinished tags, such as `<b/x=`, takes about 9 seconds. Eight at the same time are slower than the 10 seconds that the middleware waits.
+- A box with a general text name and an ad name, such as `id="content" class="ad-container"`, is removed, also when it has article text.

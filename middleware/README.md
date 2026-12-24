@@ -16,7 +16,18 @@ Receives the news from the scrapers, removes duplicates, lets the normalizer cle
 2. **Clean:** the normalizer cleans the title and the text. If it is away, the article waits. The same news from SAPO becomes one article.
 3. **Publish:** Redis gets the newest articles, and a live message tells the PWA backend about them.
 
+The steps do not wait for each other. PostgreSQL has the list of articles to clean, in the table `cleaning_jobs`, so nothing is forgotten after a restart, and more than one copy of the program can run.
+
 If one part stops, no news is lost. Redis is filled again from the other two. The rules are in [ARCHITECTURE.md](../ARCHITECTURE.md), and the formats are in [contracts/](../contracts/).
+
+## Duplicates
+
+| Case | What happens |
+|---|---|
+| Same address, nothing new | Nothing |
+| Same address, new club | The club is added |
+| Same address, new title, text or premium mark | The new version replaces the old one and is cleaned. Until then, users see the old version. If the new one is not free, its old text is hidden at once |
+| Same newspaper and title, at most 72 hours apart, on two different websites | The two articles become one. The version and the address of the newspaper's own website win over SAPO |
 
 ## Settings
 
@@ -111,10 +122,30 @@ docker compose -f compose.test.yaml exec postgres \
 
 The status stays `raw` until a normalizer runs at `NORMALIZER_ADDR`.
 
-## Not ready yet
+## Good to know
 
-- The tests use a small stand-in for the normalizer, in `internal/fakenormalizer`. The real one is a separate app in Scala.
+- The tests use a small stand-in for the normalizer, in `internal/fakenormalizer`. The real one is the app in [normalizer/](../normalizer/README.md).
 - The names and passwords in `compose.test.yaml` are only for tests.
+- An article that crashes the normalizer is tried again every 30 seconds without end, because a normalizer that is away does not count as a try.
+- The names of the 18 Primeira Liga clubs are in the first migration. Another club gets its tag as its name.
+
+## Code
+
+All packages are in `internal/`.
+
+| Package | Job |
+|---|---|
+| `app` | Starts, joins and stops all parts |
+| `config`, `health` | Settings, `/healthz` and `/readyz` |
+| `queue` | Reads RabbitMQ, and confirms a message after it is saved |
+| `message` | Checks each message |
+| `ingest` | Step 1: saves the text and the row |
+| `cleaner`, `normalizer` | Step 2: takes the waiting articles and calls the normalizer |
+| `publish`, `cache` | Step 3: writes to Redis, and fills it again |
+| `store` | PostgreSQL: tables, duplicates and waiting articles |
+| `textstore` | The article storage |
+
+To change a table, add a new file in `internal/store/migrations/`, and never change an old one. Change [schema.sql](../contracts/storage/schema.sql) too: a test compares the two.
 
 ## Change the gRPC format
 

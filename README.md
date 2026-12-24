@@ -2,7 +2,7 @@
 
 Collects news from Portuguese sports newspapers and shows it in one app. It is a personal project, for learning and for daily use.
 
-**Status:** in development. The first part, the [scraper](scraper/README.md), reads the news of the 18 Primeira Liga clubs from A Bola and Record.
+**Status:** in development. The first version of every part is on `main`. It covers the 18 Primeira Liga clubs, from A Bola and Record. It has not run with live news from start to end yet.
 
 ## How it works
 
@@ -15,10 +15,13 @@ newspapers -> scraper -> middleware -> storage -> web app
 
 | Part | Job | Built with |
 |---|---|---|
-| Scraper | Reads the newspaper websites | Python |
-| Middleware | Removes duplicates and saves the news | Go |
-| Normalizer | Cleans titles and text | Scala |
-| Web app (PWA) | Shows the news | Java (Spring Boot) and React |
+| [Scraper](scraper/README.md) | Reads the newspaper websites | Python |
+| [Middleware](middleware/README.md) | Removes duplicates and saves the news | Go |
+| [Normalizer](normalizer/README.md) | Cleans titles and text | Scala |
+| [Backend](backend/README.md) of the web app | Gives the news as JSON, and does the sign-in | Java (Spring Boot) |
+| [Frontend](frontend/README.md) of the web app | Shows the news | React |
+
+The formats that the parts share are in [contracts](contracts/README.md).
 
 RabbitMQ carries the news from the scraper to the middleware. PostgreSQL, Redis and an S3-like storage keep it.
 

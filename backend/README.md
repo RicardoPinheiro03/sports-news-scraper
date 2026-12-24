@@ -22,6 +22,19 @@ The API that gives the news to the PWA and, later, to the Android app. It only r
 - The sessions are in a second Redis, because only the middleware writes to the Redis with the news.
 - The realm file and the steps for Keycloak are in [keycloak/](keycloak/README.md).
 
+| Address | What it gives |
+|---|---|
+| `GET /api/v1/articles` | The news, newest first. Filters: `club`, `league`, `newspaper`, `q`, `from`, `to`. Pages: `cursor`, `limit` |
+| `GET /api/v1/articles/{id}` | One article, with its text when it is free |
+| `GET /api/v1/articles/live` | New and changed articles as they arrive (server-sent events) |
+| `GET /api/v1/clubs`, `/leagues`, `/websites` | The lists for the filters, and when each website was last checked |
+| `GET /api/v1/me` | The signed-in user |
+| `POST /api/v1/sign-out` | Ends the session. Browser only |
+
+Every address needs a sign-in. A session ends after 12 hours without use, and always after 7 days.
+
+A list comes from Redis only for all news or for one club, and only when Redis has the whole page. Every other filter goes to PostgreSQL.
+
 | What stops | What the user sees |
 |---|---|
 | Redis with the news | The same news, from PostgreSQL. No live news |
@@ -57,6 +70,17 @@ The leagues and the allowed websites are in [application.yaml](src/main/resource
 
 The web server of the frontend passes `/api`, `/oauth2` and `/login/oauth2` to port 8080, on the same address as the app. It must replace the `X-Forwarded` headers of the browser with its own, and must not buffer `/api/v1/articles/live`. Port 8081 has only the health page, `/actuator/health`. Keep it inside Docker.
 
+## Code
+
+All packages are in `src/main/java/pt/sportsnews/backend/`.
+
+| Package | Job |
+|---|---|
+| `web` | The addresses, the checks of each request and the live stream |
+| `news` | The types, and the interfaces between `web` and `store` |
+| `store` | Reads Redis, PostgreSQL and the article storage. `FallbackNewsReader` chooses between them |
+| `security` | Sign-in, sessions, CSRF and tokens |
+
 ## Docker
 
 ```bash
@@ -76,3 +100,9 @@ mvn verify
 ```
 
 `mvn verify` checks the format, compiles with all warnings as errors, and runs all tests.
+
+## Known limits
+
+- The sign-in with the real Google was not tried. In the tests, a second Keycloak realm plays Google.
+- A user who is disabled in Keycloak keeps an open session until it ends. To end all sessions at once, empty the session Redis.
+- The search reads every title until the page is full, because it has no index. That is fine for a small database.
