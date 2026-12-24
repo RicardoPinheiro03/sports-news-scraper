@@ -25,6 +25,21 @@ If two files disagree, stop and ask the owner. Do not guess.
 
 Do not do work outside the task. Write extra ideas in the "Later" section of `ROADMAP.md`.
 
+## Commits and pull requests
+
+Commit messages and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope): description`.
+
+- **Types:** `feat` (new feature), `fix` (bug fix), `docs`, `test`, `refactor`, `perf`, `build` (dependencies, Docker), `ci`, `chore` (anything else).
+- **Scope:** the component, such as `scraper` or `contracts`. For the agent rules, use `agents`. Leave it out when no scope fits.
+- **Description:** English, starts with a small letter and a verb like "add" or "fix", no full stop, and the first line has at most 72 characters.
+- **Breaking change:** add `!` before the colon, and explain it in the message after `BREAKING CHANGE:`. A changed message format in `contracts/` that breaks another component is one.
+
+Examples:
+
+- `feat(scraper): read the Benfica page of Record`
+- `fix(scraper): stop after a 403 answer`
+- `docs: add the failure rules`
+
 ## Which model to use
 
 - **Opus**: planning, design, security, or changes across several parts of the project.
