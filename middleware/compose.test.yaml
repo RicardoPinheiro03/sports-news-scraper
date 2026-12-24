@@ -17,10 +17,11 @@ services:
     image: rabbitmq:4-alpine
     ports: ["127.0.0.1:55672:5672"]
     healthcheck:
-      test: rabbitmq-diagnostics -q check_port_connectivity
-      interval: 3s
-      timeout: 10s
-      retries: 40
+      # Not rabbitmq-diagnostics: when it runs before the server, it creates the cookie file
+      # as root, and then the server can't start.
+      test: nc -z 127.0.0.1 5672
+      interval: 1s
+      retries: 90
   redis:
     image: redis:8-alpine
     command: redis-server --databases 64
