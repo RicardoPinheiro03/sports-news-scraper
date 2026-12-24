@@ -13,7 +13,7 @@ import sys
 from collections.abc import Iterable
 
 LABEL = "cross-component"
-SHARED = {".claude", ".github", "contracts", "docs"}
+SHARED = {".claude", ".github", "contracts", "docs", "features"}
 # A pull request that builds an app must not loosen its own barriers.
 BARRIERS = (
     ".claude/",
