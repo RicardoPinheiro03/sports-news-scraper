@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RedisArticle",
+  "description": "The value of news:v1:article:<id>. Same fields as the view visible_articles, plus the clean text.",
+  "type": "object",
+  "required": ["id", "newspaper", "title", "url", "website", "section", "is_premium", "published_at", "first_seen_at", "updated_at", "sort_at", "clubs", "blocks"],
+  "properties": {
+    "id": { "type": "integer" },
+    "newspaper": { "type": "string" },
+    "title": { "type": "string" },
+    "url": { "type": "string" },
+    "website": { "type": "string" },
+    "section": { "type": ["string", "null"] },
+    "is_premium": { "type": ["boolean", "null"] },
+    "published_at": { "type": ["string", "null"], "format": "date-time" },
+    "first_seen_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "sort_at": { "type": "string", "format": "date-time" },
+    "clubs": { "type": "array", "items": { "type": "string" } },
+    "blocks": {
+      "description": "The blocks of clean-text.schema.json. Null when the article has no text to show, for example a premium article.",
+      "oneOf": [{ "type": "null" }, { "$ref": "clean-text.schema.json#/$defs/blocks" }]
+    }
+  }
+}
