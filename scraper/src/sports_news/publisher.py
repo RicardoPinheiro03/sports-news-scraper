@@ -1,9 +1,9 @@
-"""Delivers articles to the next part of the system."""
+"""Delivers articles and check reports to the next part of the system."""
 
 from typing import Protocol, TextIO
 
 from sports_news.errors import PublishError
-from sports_news.models import Article
+from sports_news.models import Article, CheckReport
 
 
 class Publisher(Protocol):
@@ -14,9 +14,12 @@ class Publisher(Protocol):
         and sends this article again later. Any other error means that this article is bad.
         """
 
+    def report(self, report: CheckReport) -> None:
+        """Deliver the result of one check. An error here does not stop the scraper."""
+
 
 class JsonLinesPublisher:
-    """Writes one JSON object per line. RabbitMQ will take its place."""
+    """Writes one JSON object per line. Used when there is no RabbitMQ."""
 
     def __init__(self, stream: TextIO) -> None:
         self._stream = stream
@@ -27,3 +30,6 @@ class JsonLinesPublisher:
             self._stream.flush()
         except OSError as error:
             raise PublishError(f"can't write the article: {error}") from error
+
+    def report(self, report: CheckReport) -> None:
+        """Nothing to do, because the log already shows the report."""

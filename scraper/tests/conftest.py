@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from sports_news.fetcher import Fetcher
-from sports_news.models import Article
+from sports_news.models import Article, CheckReport
 from sports_news.sources import SOURCES, Source
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -68,12 +68,16 @@ class FakeWebsite:
 class ListPublisher:
     def __init__(self) -> None:
         self.articles: list[Article] = []
+        self.reports: list[CheckReport] = []
         self.error: Exception | None = None
 
     def publish(self, article: Article) -> None:
         if self.error:
             raise self.error
         self.articles.append(article)
+
+    def report(self, report: CheckReport) -> None:
+        self.reports.append(report)
 
 
 def approved(name: str) -> Source:

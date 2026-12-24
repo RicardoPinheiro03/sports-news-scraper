@@ -13,6 +13,10 @@ class ClubMapError(ScraperError):
     """The club map file is missing or has a mistake."""
 
 
+class BrokerUrlError(ScraperError):
+    """The address of RabbitMQ is not valid."""
+
+
 class SourceNotApprovedError(ScraperError):
     """The owner has not approved this website in docs/SOURCES.md."""
 
@@ -46,4 +50,4 @@ class LayoutError(ScraperError):
 
 
 class PublishError(ScraperError):
-    """An article could not be delivered."""
+    """A message could not be delivered."""

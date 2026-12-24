@@ -6,7 +6,8 @@ import logging
 import os
 import signal
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
 
@@ -16,7 +17,8 @@ from sports_news.errors import FetchError, ScraperError
 from sports_news.fetcher import MIN_PAUSE, Fetcher, new_client
 from sports_news.layout import describe_links, describe_text
 from sports_news.parser import parse_list
-from sports_news.publisher import JsonLinesPublisher
+from sports_news.publisher import JsonLinesPublisher, Publisher
+from sports_news.rabbit import RabbitPublisher, connection_factory
 from sports_news.scraper import MIN_INTERVAL, Scraper
 from sports_news.sources import SOURCES, Source, get_source
 
@@ -25,7 +27,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="sports-news",
         description="Read the news of the clubs in the club map from one newspaper website. "
-        "Articles go to the output as JSON lines, and logs go to the error output.",
+        "Articles go to the output as JSON lines, and logs go to the error output. "
+        "When SPORTS_NEWS_RABBITMQ_URL is set, check and run send to RabbitMQ instead.",
     )
     parser.add_argument(
         "command",
@@ -52,6 +55,20 @@ def _parser() -> argparse.ArgumentParser:
         help="seconds between two requests, at least %(default)s",
     )
     return parser
+
+
+@contextmanager
+def _publisher(command: str) -> Iterator[Publisher]:
+    """The address has a password, so it comes from the environment, not from an option."""
+    url = os.environ.get("SPORTS_NEWS_RABBITMQ_URL")
+    if not url or command not in ("check", "run"):
+        yield JsonLinesPublisher(sys.stdout)
+        return
+    publisher = RabbitPublisher(connection_factory(url))
+    try:
+        yield publisher
+    finally:
+        publisher.close()
 
 
 def _print_layout(source: Source, fetcher: Fetcher) -> None:
@@ -84,6 +101,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         stream=sys.stderr, level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # Its messages can name the user of RabbitMQ. Our errors say what happened.
+    logging.getLogger("pika").setLevel(logging.CRITICAL)
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
     # Python ignores this signal as the first process of a container. Docker then waits 10 seconds.
@@ -93,19 +112,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         source = get_source(args.website)
         club_map = ClubMap(args.clubs, source)
         club_map.read()  # Show a mistake in the file now, not after the first check.
-        with new_client() as client:
+        with _publisher(args.command) as publisher, new_client() as client:
             fetcher = Fetcher(source, client, clock, args.pause)
             if args.command == "layout":
                 _print_layout(source, fetcher)
                 return 0
-            scraper = Scraper(
-                source,
-                club_map.read,
-                fetcher,
-                JsonLinesPublisher(sys.stdout),
-                clock,
-                args.interval,
-            )
+            scraper = Scraper(source, club_map.read, fetcher, publisher, clock, args.interval)
             if args.command == "pages":
                 return _print_pages(scraper)
             if args.command == "run":

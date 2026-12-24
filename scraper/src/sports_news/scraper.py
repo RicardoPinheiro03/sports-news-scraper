@@ -111,7 +111,16 @@ class Scraper:
         report.ended_at = self._clock.now()
         level = logging.ERROR if report.error or report.failed else logging.INFO
         log.log(level, "check finished: %s", report.model_dump_json())
+        self._send_report(report)
         return report, self._next_interval() if wait is None else wait
+
+    def _send_report(self, report: CheckReport) -> None:
+        """A report that nobody gets is not a reason to stop."""
+        try:
+            self._publisher.report(report)
+        except Exception as error:
+            reason = str(error) if isinstance(error, PublishError) else type(error).__name__
+            log.warning("can't send the check report: %s", reason)
 
     def list_pages(self) -> Iterator[tuple[str, int | str]]:
         """Read the page with the latest news and each club page. Give the number of articles."""

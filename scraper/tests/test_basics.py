@@ -4,9 +4,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
 from sports_news.cli import main
-from sports_news.models import Article
+from sports_news.models import Article, CheckReport
 from sports_news.robots import Robots
 from sports_news.sources import SOURCES
 from sports_news.urls import clean_url
@@ -100,9 +101,10 @@ def test_registry_agrees_with_sources_document() -> None:
         assert source.approved == (rows[source.newspaper] == "approved")
 
 
-def test_contract_matches_the_message() -> None:
-    contract = Path(__file__).parents[2] / "contracts" / "article.schema.json"
-    assert json.loads(contract.read_text("utf-8")) == Article.model_json_schema()
+@pytest.mark.parametrize(("name", "model"), [("article", Article), ("check", CheckReport)])
+def test_contract_matches_the_message(name: str, model: type[BaseModel]) -> None:
+    contract = Path(__file__).parents[2] / "contracts" / f"{name}.schema.json"
+    assert json.loads(contract.read_text("utf-8")) == model.model_json_schema()
 
 
 def test_cli_needs_a_club_map(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
