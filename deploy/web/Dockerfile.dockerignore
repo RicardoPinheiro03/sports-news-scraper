@@ -1,0 +1,8 @@
+# Docker uses this file for deploy/web/Dockerfile. Only what the build needs goes in.
+*
+!frontend
+!deploy/web/Caddyfile
+frontend/node_modules
+frontend/dist*
+frontend/e2e
+frontend/.env*

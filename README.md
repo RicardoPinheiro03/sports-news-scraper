@@ -27,6 +27,7 @@ RabbitMQ carries the news from the scraper to the middleware. PostgreSQL, Redis 
 - [PRODUCT.md](PRODUCT.md): goals and scope
 - [ARCHITECTURE.md](ARCHITECTURE.md): design and decisions
 - [ROADMAP.md](ROADMAP.md): tasks and progress
+- [deploy](deploy/README.md): how to run everything together
 - [features](features/README.md): features of each part
 - [docs/SOURCES.md](docs/SOURCES.md): which websites may be used, and how
 - [SECURITY.md](SECURITY.md): security rules

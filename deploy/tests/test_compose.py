@@ -1,0 +1,140 @@
+"""Checks compose.yaml with `docker compose config`. It starts nothing."""
+
+import json
+import os
+import re
+import subprocess
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).parents[1]
+EXAMPLE = (ROOT / ".env.example").read_text("utf-8")
+NAMES = re.findall(r"^([A-Z_]+)=", EXAMPLE, re.MULTILINE)
+SECRETS = re.findall(r"^([A-Z_]+)=$", EXAMPLE, re.MULTILINE)
+JOBS = {"database-reader", "storage-reader"}
+OUR_APPS = {"middleware", "normalizer", "backend", "web"}
+
+
+def _config(folder: Path, settings: str) -> subprocess.CompletedProcess[str]:
+    env_file = folder / "env"
+    env_file.write_text(settings, "utf-8")
+    # Settings of this computer must not change the result.
+    environ = {k: v for k, v in os.environ.items() if k not in NAMES and k[:8] != "COMPOSE_"}
+    return subprocess.run(
+        ["docker", "compose", "--env-file", str(env_file), "config", "--format", "json"],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        env=environ,
+        check=False,
+    )
+
+
+def _settings(**changes: str) -> str:
+    values = {name: f"value-of-{name.lower()}" for name in SECRETS} | changes
+    # The last line of a name wins.
+    return EXAMPLE + "".join(f"{name}={value}\n" for name, value in values.items())
+
+
+def _services(folder: Path, **changes: str) -> dict[str, Any]:
+    done = _config(folder, _settings(**changes))
+    assert done.returncode == 0, done.stderr
+    result: dict[str, Any] = json.loads(done.stdout)["services"]
+    return result
+
+
+@pytest.fixture
+def services(tmp_path: Path) -> dict[str, Any]:
+    return _services(tmp_path)
+
+
+def test_one_scraper_for_each_website_and_only_the_chosen_ones(tmp_path: Path) -> None:
+    demo = set(_services(tmp_path)) - set(_services(tmp_path, COMPOSE_PROFILES="live"))
+    live = set(_services(tmp_path, COMPOSE_PROFILES="live")) - set(_services(tmp_path))
+    assert demo == {"abola-demo", "record-demo", "demo-website"}
+    assert live == {"abola", "record"}
+
+
+def test_live_scrapers_use_the_real_club_map_and_no_other_certificate(tmp_path: Path) -> None:
+    services = _services(tmp_path, COMPOSE_PROFILES="live")
+    for name in ("abola", "record"):
+        service = services[name]
+        assert service["command"] == ["run", name]
+        (volume,) = service["volumes"]
+        assert Path(volume["source"]) == ROOT.parent / "scraper" / "config"
+        assert "SSL_CERT_FILE" not in service["environment"]
+        assert set(service["networks"]) == {"websites"}
+
+
+def test_demo_scrapers_are_in_a_network_without_internet(tmp_path: Path) -> None:
+    config = json.loads(_config(tmp_path, _settings()).stdout)
+    assert config["networks"]["demo"]["internal"] is True
+    for name in ("abola-demo", "record-demo", "demo-website"):
+        assert set(config["services"][name]["networks"]) == {"demo"}, name
+    assert config["services"]["record-demo"]["command"] == ["run", "record"]
+
+
+def test_scrapers_wait_for_the_queues_of_the_middleware(tmp_path: Path) -> None:
+    services = _services(tmp_path, COMPOSE_PROFILES="demo,live")
+    for name in ("abola", "record", "abola-demo", "record-demo"):
+        assert services[name]["depends_on"]["middleware"]["condition"] == "service_healthy", name
+
+
+def test_ports_are_open_only_for_this_computer(services: dict[str, Any]) -> None:
+    ports = {name: service["ports"] for name, service in services.items() if "ports" in service}
+    assert set(ports) == {"web", "keycloak"}
+    assert all(port["host_ip"] == "127.0.0.1" for port in [*ports["web"], *ports["keycloak"]])
+
+
+def test_changed_ports_change_all_addresses(tmp_path: Path) -> None:
+    services = _services(tmp_path, APP_PORT="9001", SIGN_IN_PORT="9002")
+    backend, keycloak = (services[name]["environment"] for name in ("backend", "keycloak"))
+    assert backend["APP_URL"] == keycloak["APP_URL"] == "http://localhost:9001"
+    assert keycloak["KC_HOSTNAME"] == "http://localhost:9002"
+    assert backend["KEYCLOAK_ISSUER"] == "http://localhost:9002/realms/sports-news"
+    assert services["web"]["ports"][0]["published"] == "9001"
+    assert services["keycloak"]["ports"][0]["published"] == "9002"
+
+
+def test_every_part_has_limits(tmp_path: Path) -> None:
+    for name, service in _services(tmp_path, COMPOSE_PROFILES="demo,live").items():
+        assert "no-new-privileges:true" in service["security_opt"], name
+        assert set(service["logging"]["options"]) == {"max-size", "max-file"}, name
+        if name not in JOBS:
+            assert int(service["mem_limit"]) <= 1024**3, name
+            assert service["restart"] == "unless-stopped", name
+
+
+def test_our_apps_have_no_rights_on_the_system(tmp_path: Path) -> None:
+    services = _services(tmp_path, COMPOSE_PROFILES="demo,live")
+    for name in OUR_APPS | {"abola", "record", "abola-demo", "record-demo", "demo-website"}:
+        assert services[name]["read_only"] is True, name
+        assert services[name]["cap_drop"] == ["ALL"], name
+
+
+def test_backend_gets_only_the_read_only_users(services: dict[str, Any]) -> None:
+    environment = services["backend"]["environment"]
+    assert environment["DATABASE_USER"] == "news_reader"
+    assert environment["STORAGE_ACCESS_KEY"] == "value-of-storage_read_key"
+    writers = ("MIDDLEWARE_DB_PASSWORD", "POSTGRES_PASSWORD", "STORAGE_WRITE_SECRET")
+    for name in writers:
+        assert f"value-of-{name.lower()}" not in environment.values()
+
+
+@pytest.mark.parametrize("name", [*SECRETS, "RABBITMQ_USER"])
+def test_missing_secret_stops_the_start_with_a_message(tmp_path: Path, name: str) -> None:
+    done = _config(tmp_path, _settings(**{name: ""}))
+    assert done.returncode != 0
+    assert name in done.stderr
+    # The user name of RabbitMQ is also in the file of the scraper, with its own message.
+    assert "new-env.sh" in done.stderr or name.startswith("RABBITMQ_")
+
+
+def test_demo_clubs_are_real_clubs() -> None:
+    demo = tomllib.loads((ROOT / "demo/config/clubs.toml").read_text("utf-8"))
+    real = tomllib.loads((ROOT.parent / "scraper/config/clubs.toml").read_text("utf-8"))
+    for website, clubs in demo.items():
+        assert clubs.items() <= real[website].items()

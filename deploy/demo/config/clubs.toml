@@ -1,0 +1,11 @@
+# The clubs of the made-up website. It has few, because the scraper waits 5 seconds between two
+# pages. The names and addresses are the same as in scraper/config/clubs.toml.
+
+[abola]
+benfica = "https://www.abola.pt/futebol/benfica-450"
+porto = "https://www.abola.pt/futebol/fc-porto-451"
+sporting = "https://www.abola.pt/futebol/sporting-448"
+
+[record]
+benfica = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/benfica"
+braga = "https://www.record.pt/futebol/futebol-nacional/liga-betclic/sp--braga"
