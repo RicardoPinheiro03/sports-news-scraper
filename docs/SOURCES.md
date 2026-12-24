@@ -47,7 +47,7 @@ Checked on 2026-12-24 from summaries of `robots.txt`, the A Bola terms and the R
 
 - Read `robots.txt` at the start of each run and obey it.
 - One request at a time per site, with at least 5 seconds between requests.
-- At most one run per hour.
+- At most one light check every 5 minutes per site. A light check reads only the list of latest news. Visit other pages only when that list shows something new.
 - Prefer, in order: official API, RSS, news sitemap, section page.
 - Use an honest User-Agent with the project name and a contact URL.
 - Use `ETag` and `Last-Modified` when the site supports them.

@@ -73,7 +73,9 @@ Refined version, proposed by Claude and still under discussion:
 
 - Each scraper container is always on. It checks its website, sleeps, and repeats. No other part has to start it.
 - The heartbeat has two settings: the check interval (time between two checks) and the request pause (time between two requests in one check).
-- If the scraper crashes, Docker restarts it. It keeps no state, so it simply starts a new check.
+- Start with a check interval of 5 minutes. A shorter one is wanted, but we decide it later, after we measure how the websites react.
+- The scraper keeps the links from the last check in memory. It can then see what is new without asking the database. After a restart this list is empty, and the duplicate check removes the repeated articles.
+- If the scraper crashes, Docker restarts it. It saves nothing to disk, so it simply starts a new check.
 
 #### Tags and the club map
 
@@ -108,6 +110,55 @@ Middleware should also redirect the cleaned out messages to either Redis or a da
 Should be a Go application for performance.
 
 Duplicates are handled by the middleware or by the normalizer, not by the scraper. Which of the two is still open.
+
+#### Middleware drawings
+
+First plan, as Ricardo described it:
+
+```text
+              [ RabbitMQ ]
+                   |  batch of news
+                   v
+           +---------------+   raw news    +--------------------+
+           |  Middleware   |-------------->|  Normalizer        |
+           |  (Go)         |<--------------|  (Scala)           |
+           +---------------+  clean news   +--------------------+
+              |         |                            |
+              v         v                            | or directly
+         [ Redis ]  [ PostgreSQL ] <-----------------+
+              |         |
+              +----+----+
+                   v
+                 [ PWA ]
+```
+
+Refined version, proposed by Claude and still under discussion:
+
+```text
+ scrapers
+    |
+    v
+ [ queue: raw ]
+    |
+    v
+ +---------------------------+     [ queue: to clean ]     +--------------+
+ |  Middleware (Go)          |---------------------------->|  Normalizer  |
+ |                           |                             |  (Scala)     |
+ |  1. save the raw news     |<----------------------------|  cleans text |
+ |  2. skip known links      |     [ queue: clean ]        |  only        |
+ |  3. check for the same    |                             +--------------+
+ |     news from SAPO        |
+ |  4. save the clean news   |----> [ queue: failed ]
+ +---------------------------+
+    |                   |
+    | first             | then
+    v                   v
+ [ PostgreSQL ]      [ Redis ]
+    |                   |
+    +---------+---------+
+              v
+        [ PWA backend ]
+```
 
 #### Normalizer
 
