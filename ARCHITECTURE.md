@@ -1,43 +1,102 @@
 # ARCHITECTURE.md
 
-Status: proposed. No code exists yet.
+## Overview 
 
-## Flow
+The system is split on 3 major components: scraper, middleware, PWA. 
+
+On the next sections I will describe on a high-level each component and equally, layout the trade-offs, i.e. the decisions on why a component is the way it is.
+
+### Scraper
+
+The goal of the **scraper** is targeted to fetch articles in real-time. The major caveat is the fact that can be rate-limited by the websites and also be blocked from scraping the news articles from each one of the target websites.
+
+#### Overview
+
+The scraper should be a generic Docker container that will include a software that their main goal is to connect to an website and scrape some scoped content. The content should be scoped in order to avoid unecessary requests, e.g. only fetch Portuguese league news.
+
+Python should be the language to use. Data modelation of the language and its libraries makes it perfect for the use-case.
+
+The crwaler to be used should be a simple one but should support XPath.
+
+The software should have parameters for the website to crawl in, the heartbeat — feature that highlights the timing between each request — and maybe a notion of tags. The tags are a way to purposefully fetch the interesting news (lets discuss this in depth).
+
+The news then are kept on a batch and put on a RabbitMQ queue to be delivered on a middleware. This middleware will redirect the messages towards the right spots (lets discuss this)
+
+#### Drawings
+
+First plan, as Ricardo described it:
 
 ```text
-scheduler -> CLI -> pipeline -> fetcher -> site
-                       |
-                       +-> source adapter -> validate -> deduplicate -> SQLite
+ settings: website, heartbeat, tags
+                |
+                v
+ +------------------------------+
+ |  Scraper (Python, Docker)    |     +-------+     +-----------+
+ |  one container per website   |---->| proxy |---->| newspaper |
+ |                              |     +-------+     +-----------+
+ |  1. fetch only scoped pages  |
+ |  2. read them with XPath     |
+ |  3. keep news that match tags|
+ |  4. collect a batch          |
+ +------------------------------+
+                |
+                v  batch of news
+          [ RabbitMQ ] ----> middleware
 ```
 
-One process, one run, then exit. The scheduler is outside the application.
-
-## Layout
+Refined version, proposed by Claude and still under discussion:
 
 ```text
-src/sports_news/
-  cli.py          commands: collect, list
-  pipeline.py     runs sources, counts results, isolates failures
-  models.py       Article, RunResult
-  errors.py       project exceptions
-  fetcher.py      HTTP client, timeout, retry, rate limit, robots.txt
-  storage.py      ArticleRepository protocol and SQLite version
-  sources/
-    base.py       Source protocol
-    registry.py   list of sources and their approval state
-    <name>.py     one adapter per newspaper
-tests/
-  fixtures/<name>/
+ settings: website, addresses, XPath rules,
+           request pause, check interval, tags
+                |
+                v
+ +------------------------------+
+ |  Scraper (Python, Docker)    |
+ |  one container per website   |
+ |                              |
+ |  1. check robots.txt         |     +-----------+
+ |  2. fetch sitemap or section |---->| newspaper |
+ |  3. read it with XPath       |     +-----------+
+ |  4. validate and add tags    |
+ +------------------------------+
+                |
+                v  one message per article
+          [ RabbitMQ ] ----> middleware
 ```
 
-## Module rules
+#### Rate Limits
+In order to resolve the **rate-limiting**: a proxy can be added between each scraper instance, avoiding the rate-limit issue.
 
-- An adapter lists the addresses to read and turns raw content into `Article` objects. It does no network or database work.
-- Only `fetcher.py` sends HTTP requests.
-- Only `storage.py` contains SQL.
-- `pipeline.py` does not know the details of any newspaper.
+### Middleware
 
-## Data model
+Middleware should be a pseudo-backend/scheduler/orchestrator that should receive a batch of news articles and feed them to the data normalizer (Scala app).
+
+Middleware should also redirect the cleaned out messages to either Redis or a database (could be a bottleneck).
+
+Should be a Go application for performance.
+
+#### Normalizer
+
+Scala application that takes in the messages from the middleware, cleans the data, this is, cleans out the bad accents or re-adds them on the right spots, cleans out bad context (like an ad on the middle of the article) and adds it to the database/gives it back to the middleware.
+
+#### Redis
+
+Serves as a cache. Users should access Redis in order to not fustigate the database.
+
+#### Database
+
+Should be a intersection between the middleware and the PWA. Should hold the data about everything news articles, either raw or cleaned. PostgreSQL.
+
+### PWA
+
+Backend and frontend. Should use the "good" database or Redis, in case of not forcing the user to request constantly to the database.
+
+## From the first draft, to review
+
+These parts describe the first design (command line and SQLite). They are not updated to the new design yet.
+
+### Data model
 
 `Article`
 
@@ -58,7 +117,7 @@ Save with an upsert on `url`. If the title changed, update it and keep `first_se
 
 `RunResult`: source, start, end, found, new, failed, error message.
 
-## Failure rules
+### Failure rules
 
 - Timeout: 10 seconds.
 - Retry at most 3 times on timeouts, 429 and 5xx, with exponential backoff. Obey `Retry-After`.
@@ -67,7 +126,7 @@ Save with an upsert on `url`. If the title changed, update it and keep `first_se
 - One failed source does not stop the others.
 - Exit code 0 when all sources pass, 1 when any source fails.
 
-## Decisions
+### Decisions
 
 | ID | Decision | Reason | Change it when |
 |---|---|---|---|
