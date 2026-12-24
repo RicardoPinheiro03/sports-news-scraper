@@ -26,6 +26,14 @@ const (
 	// visibleLimit is how long the function of WithVisible may run. It must be shorter than
 	// idle_in_transaction_session_timeout, or the lock is lost while the function still writes.
 	visibleLimit = 45 * time.Second
+
+	// How long a call may take, also when the network drops every byte. The settings of the
+	// server can't end such a wait. Each limit is a bit longer than the one it backs up:
+	// statement_timeout and visibleLimit.
+	callLimit        = 40 * time.Second
+	visibleCallLimit = 55 * time.Second
+	migrateLimit     = 10 * time.Minute
+	closeLimit       = 5 * time.Second
 )
 
 // serverSettings make PostgreSQL end the work of a pod that is dead or frozen. If not, its
@@ -43,8 +51,11 @@ var serverSettings = map[string]string{
 
 // Store is the database of the middleware. It is safe for concurrent use.
 type Store struct {
-	pool         *pgxpool.Pool
-	visibleLimit time.Duration
+	pool             *pgxpool.Pool
+	callLimit        time.Duration
+	visibleLimit     time.Duration
+	visibleCallLimit time.Duration
+	migrateLimit     time.Duration
 }
 
 // Open prepares the connections, but does not connect yet. So a stopped database is not an
@@ -81,14 +92,42 @@ func Open(ctx context.Context, databaseURL string, maxConns int) (*Store, error)
 	if err != nil {
 		return nil, fmt.Errorf("open the database: %w", err)
 	}
-	return &Store{pool: pool, visibleLimit: visibleLimit}, nil
+	return &Store{
+		pool: pool, callLimit: callLimit, visibleLimit: visibleLimit,
+		visibleCallLimit: visibleCallLimit, migrateLimit: migrateLimit,
+	}, nil
+}
+
+// SetCallLimit changes how long each call may take, except a migration that runs. It is for
+// tests, and only before the first call.
+func (s *Store) SetCallLimit(limit time.Duration) {
+	s.callLimit, s.visibleCallLimit = limit, limit
+}
+
+// limit starts the time limit of a call. Every public method uses it, and gives its error to
+// end. When the time is over and the caller did not stop, the error becomes a normal temporary
+// one: it is not context.DeadlineExceeded, which could look like a stop.
+func (s *Store) limit(ctx context.Context, limit time.Duration) (limited context.Context, end func(*error)) {
+	limited, cancel := context.WithTimeout(ctx, limit)
+	return limited, func(err *error) {
+		cancel()
+		if ctx.Err() != nil || !errors.Is(*err, context.DeadlineExceeded) {
+			return
+		}
+		*err = fmt.Errorf("the database did not answer in time: %s", (*err).Error())
+		// pgx closes only the connection of this call. The others are probably dead too, and
+		// each of them would cost one more limit.
+		s.pool.Reset()
+	}
 }
 
 // Close waits for the running calls and closes all connections.
 func (s *Store) Close() { s.pool.Close() }
 
 // Ping checks that the database answers.
-func (s *Store) Ping(ctx context.Context) error {
+func (s *Store) Ping(ctx context.Context) (err error) {
+	ctx, end := s.limit(ctx, s.callLimit)
+	defer end(&err)
 	if err := s.pool.Ping(ctx); err != nil {
 		return fmt.Errorf("ping the database: %w", err)
 	}

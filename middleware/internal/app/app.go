@@ -144,6 +144,9 @@ func connect(ctx context.Context, cfg config.Config) (*clients, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.DatabaseLimit > 0 {
+		c.db.SetCallLimit(cfg.DatabaseLimit)
+	}
 	if c.cache, err = cache.New(cfg.RedisURL, cache.Options{
 		Prefix: cfg.RedisPrefix, FeedSize: cfg.FeedSize, ClubSize: cfg.ClubFeedSize,
 		Marshal: textstore.MarshalBlocks,

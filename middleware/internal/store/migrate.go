@@ -27,22 +27,19 @@ func (s *Store) Migrate(ctx context.Context) error {
 
 // migrate runs the files that are not in schema_migrations yet, in the order of their
 // numbers. A file name is "<number>_<name>.sql".
-func (s *Store) migrate(ctx context.Context, files fs.FS) error {
+func (s *Store) migrate(ctx context.Context, files fs.FS) (err error) {
+	ctx, end := s.limit(ctx, s.migrateLimit)
+	defer end(&err)
 	names, err := fs.Glob(files, "*.sql") // sorted
 	if err != nil {
 		return fmt.Errorf("list the migrations: %w", err)
 	}
-	pooled, err := s.pool.Acquire(ctx)
+	conn, err := s.lockMigrations(ctx)
 	if err != nil {
-		return fmt.Errorf("migrate: %w", err)
+		return err
 	}
-	// The lock belongs to the connection. Closing it always frees the lock, also after an error.
-	conn := pooled.Hijack()
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	defer closeConn(ctx, conn)
 
-	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1, 0)`, int32(lockMigration)); err != nil {
-		return fmt.Errorf("lock the migrations: %w", err)
-	}
 	if _, err := conn.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			version    integer PRIMARY KEY,
@@ -56,6 +53,30 @@ func (s *Store) migrate(ctx context.Context, files fs.FS) error {
 		}
 	}
 	return nil
+}
+
+// lockMigrations gives a connection that holds the lock. Only a script may take long, so this
+// has the limit of a normal call.
+func (s *Store) lockMigrations(ctx context.Context) (_ *pgx.Conn, err error) {
+	ctx, end := s.limit(ctx, s.callLimit)
+	defer end(&err)
+	pooled, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	// The lock belongs to the connection. Closing it always frees the lock, also after an error.
+	conn := pooled.Hijack()
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1, 0)`, int32(lockMigration)); err != nil {
+		closeConn(ctx, conn)
+		return nil, fmt.Errorf("lock the migrations: %w", err)
+	}
+	return conn, nil
+}
+
+func closeConn(ctx context.Context, conn *pgx.Conn) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeLimit)
+	defer cancel()
+	_ = conn.Close(ctx)
 }
 
 func runMigration(ctx context.Context, conn *pgx.Conn, files fs.FS, name string) error {

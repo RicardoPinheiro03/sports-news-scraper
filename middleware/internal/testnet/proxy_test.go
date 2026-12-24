@@ -2,6 +2,7 @@ package testnet
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"net"
 	"testing"
@@ -98,5 +99,22 @@ func TestProxyWithoutATargetClosesTheConnection(t *testing.T) {
 	_ = l.Close()
 	if err := roundTrip(dial(t, NewProxy(t, l.Addr().String()).Addr())); err == nil {
 		t.Error("the connection works without a target")
+	}
+}
+
+func TestProxyFreezesOnlyThePresentConnections(t *testing.T) {
+	p := NewProxy(t, echo(t))
+	old := dial(t, p.Addr())
+	if err := roundTrip(old); err != nil {
+		t.Fatal(err)
+	}
+	p.Freeze()
+	_ = old.SetDeadline(time.Now().Add(200 * time.Millisecond))
+	var problem net.Error
+	if err := roundTrip(old); !errors.As(err, &problem) || !problem.Timeout() {
+		t.Errorf("got %v, want a connection that is open and silent", err)
+	}
+	if err := roundTrip(dial(t, p.Addr())); err != nil {
+		t.Errorf("a new connection: %v", err)
 	}
 }

@@ -13,9 +13,11 @@ import (
 // ClaimJob takes the job that waits the longest, or gives nil when there is nothing to do.
 // If the job is not finished within the lease, for example after a crash, it can be taken
 // again.
-func (s *Store) ClaimJob(ctx context.Context, lease time.Duration) (*news.Job, error) {
+func (s *Store) ClaimJob(ctx context.Context, lease time.Duration) (_ *news.Job, err error) {
+	ctx, end := s.limit(ctx, s.callLimit)
+	defer end(&err)
 	var j news.Job
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `
 			UPDATE cleaning_jobs SET next_at = now() + $1::interval
 			WHERE article_id = (
@@ -44,8 +46,10 @@ func (s *Store) ClaimJob(ctx context.Context, lease time.Duration) (*news.Job, e
 
 // RetryJob makes the job due again after the delay. It does nothing when the article changed
 // in the meantime. The reason must not contain article text.
-func (s *Store) RetryJob(ctx context.Context, job news.Job, delay time.Duration, countAttempt bool, reason string) error {
-	_, err := s.pool.Exec(ctx, `
+func (s *Store) RetryJob(ctx context.Context, job news.Job, delay time.Duration, countAttempt bool, reason string) (err error) {
+	ctx, end := s.limit(ctx, s.callLimit)
+	defer end(&err)
+	_, err = s.pool.Exec(ctx, `
 		UPDATE cleaning_jobs
 		SET next_at = now() + $3::interval, last_error = $5,
 		    attempts = attempts + CASE WHEN $4 THEN 1 ELSE 0 END,
@@ -58,8 +62,10 @@ func (s *Store) RetryJob(ctx context.Context, job news.Job, delay time.Duration,
 // FailJob gives up on the article until it changes or RetryFailed is called. Users still see
 // its last clean version, if there is one. It does nothing when the article changed in the
 // meantime. The reason must not contain article text.
-func (s *Store) FailJob(ctx context.Context, job news.Job, reason string) error {
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+func (s *Store) FailJob(ctx context.Context, job news.Job, reason string) (err error) {
+	ctx, end := s.limit(ctx, s.callLimit)
+	defer end(&err)
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		// The article first, because SaveRaw and CompleteJob lock in this order too.
 		if _, err := tx.Exec(ctx, `SELECT FROM articles WHERE id = $1 FOR UPDATE`, job.ArticleID); err != nil {
 			return err
@@ -77,9 +83,11 @@ func (s *Store) FailJob(ctx context.Context, job news.Job, reason string) error 
 }
 
 // RetryFailed gives every failed article a new job, and says how many there were.
-func (s *Store) RetryFailed(ctx context.Context) (int, error) {
+func (s *Store) RetryFailed(ctx context.Context) (_ int, err error) {
+	ctx, end := s.limit(ctx, s.callLimit)
+	defer end(&err)
 	var n int
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `UPDATE articles SET status = 'raw' WHERE status = 'failed' RETURNING id`)
 		if err != nil {
 			return err

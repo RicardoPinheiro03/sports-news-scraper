@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -17,8 +18,11 @@ type Proxy struct {
 
 	mu    sync.Mutex
 	cut   bool
-	conns map[net.Conn]struct{}
+	conns map[net.Conn]*link
 }
+
+// link is one connection through the proxy, with its two sides.
+type link struct{ frozen atomic.Bool }
 
 // NewProxy starts a proxy to target ("host:port"). It stops at the end of the test.
 func NewProxy(t testing.TB, target string) *Proxy {
@@ -27,7 +31,7 @@ func NewProxy(t testing.TB, target string) *Proxy {
 	if err != nil {
 		t.Fatalf("start the proxy: %v", err)
 	}
-	p := &Proxy{target: target, listener: listener, conns: map[net.Conn]struct{}{}}
+	p := &Proxy{target: target, listener: listener, conns: map[net.Conn]*link{}}
 	p.running.Go(p.accept)
 	t.Cleanup(func() {
 		_ = listener.Close()
@@ -52,6 +56,16 @@ func (p *Proxy) Cut() {
 	clear(p.conns)
 }
 
+// Freeze acts like a network that forgot the present connections: they stay open, but no byte
+// and no close gets through any more. New connections work.
+func (p *Proxy) Freeze() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, l := range p.conns {
+		l.frozen.Store(true)
+	}
+}
+
 // Restore lets new connections through again.
 func (p *Proxy) Restore() {
 	p.mu.Lock()
@@ -65,22 +79,23 @@ func (p *Proxy) accept() {
 		if err != nil {
 			return
 		}
-		if !p.add(client) {
+		l := &link{}
+		if !p.add(client, l) {
 			continue
 		}
-		p.running.Go(func() { p.forward(client) })
+		p.running.Go(func() { p.forward(client, l) })
 	}
 }
 
-// add remembers a connection for Cut. When the proxy is cut, it closes the connection.
-func (p *Proxy) add(c net.Conn) bool {
+// add remembers a connection for Cut and Freeze. When the proxy is cut, it closes the connection.
+func (p *Proxy) add(c net.Conn, l *link) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.cut {
 		_ = c.Close()
 		return false
 	}
-	p.conns[c] = struct{}{}
+	p.conns[c] = l
 	return true
 }
 
@@ -91,27 +106,36 @@ func (p *Proxy) drop(c net.Conn) {
 	_ = c.Close()
 }
 
-func (p *Proxy) forward(client net.Conn) {
+func (p *Proxy) forward(client net.Conn, l *link) {
 	defer p.drop(client)
 	server, err := net.Dial("tcp", p.target) //nolint:noctx // Cut and the end of the test close it.
 	if err != nil {
 		return
 	}
 	// A Cut during the dial has closed the client, and this must not stay open alone.
-	if !p.add(server) {
+	if !p.add(server, l) {
 		return
 	}
 	defer p.drop(server)
 
 	var copies sync.WaitGroup
-	copies.Go(func() { pipe(server, client) })
-	copies.Go(func() { pipe(client, server) })
+	copies.Go(func() { l.pipe(server, client) })
+	copies.Go(func() { l.pipe(client, server) })
 	copies.Wait()
 }
 
-// pipe copies until from has no more data, and then tells the other side.
-func pipe(to, from net.Conn) {
-	_, err := io.Copy(to, from)
+// pipe copies until from has no more data, and then tells the other side. When the link is
+// frozen, it reads on and throws everything away.
+func (l *link) pipe(to, from net.Conn) {
+	_, err := io.Copy(writer(func(b []byte) (int, error) {
+		if l.frozen.Load() {
+			return len(b), nil
+		}
+		return to.Write(b)
+	}), from)
+	if l.frozen.Load() {
+		return // Cut and the end of the test close both sides
+	}
 	if tcp, ok := to.(*net.TCPConn); ok && err == nil {
 		_ = tcp.CloseWrite()
 		return
@@ -119,3 +143,7 @@ func pipe(to, from net.Conn) {
 	_ = to.Close()
 	_ = from.Close()
 }
+
+type writer func([]byte) (int, error)
+
+func (w writer) Write(b []byte) (int, error) { return w(b) }

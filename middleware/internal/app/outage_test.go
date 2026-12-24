@@ -260,3 +260,18 @@ func TestStopBeforeTheDatabaseIsThere(t *testing.T) {
 		t.Errorf("the stop took %s", took)
 	}
 }
+
+// The network forgets the connections to the database and tells nobody, but new ones work.
+func TestDatabaseConnectionsFreeze(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.cfg.DatabaseLimit = time.Second
+	app := w.start()
+	app.waitReady(200)
+	w.publish(w.news(0, 4)...)
+	w.settled(4)
+	w.postgresProxy.Freeze()
+	w.publish(w.news(4, 5)...)
+	w.finished(5, app)
+	w.newOnce()
+}

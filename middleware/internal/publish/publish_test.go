@@ -405,6 +405,28 @@ func TestRefill(t *testing.T) {
 	})
 }
 
+// The database can finish a lost call just after the fill has read its list.
+func TestRefillFillsTwice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(1)
+		p, stop := w.start(t)
+		p.Refill()
+		w.set(func() { w.dbErr = errAway }) // a failed fill does not count
+		time.Sleep(31 * time.Second)
+		w.set(func() { w.dbErr = nil })
+		time.Sleep(30 * time.Second)
+		w.set(func() { w.articles[2] = news.Visible{ID: 2} })
+		w.check(t, true, 1)
+		time.Sleep(30 * time.Second)
+		w.check(t, true, 1, 2)
+		time.Sleep(5 * time.Minute)
+		stop()
+		if w.fills != 4 {
+			t.Errorf("%d fills, want 4: the start, a failed one and two good ones", w.fills)
+		}
+	})
+}
+
 // An article that moves down can leave a gap in a full feed.
 func TestMovedDownCausesFill(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

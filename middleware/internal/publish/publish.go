@@ -68,6 +68,8 @@ type Publisher struct {
 
 	// refill asks for a new fill at the next look.
 	refill atomic.Bool
+	// again asks for one more fill, an interval after the next good one.
+	again atomic.Bool
 	// untrusted means that Redis has old data, because a write to it failed. The backend must
 	// not use it until the next fill.
 	untrusted atomic.Bool
@@ -129,8 +131,12 @@ func (p *Publisher) Completed(ctx context.Context, r news.CompleteResult) {
 }
 
 // Refill asks for a new fill at the next look, because Redis can be behind the database. Until
-// then, users still read from Redis. It never blocks.
-func (p *Publisher) Refill() { p.refill.Store(true) }
+// then, users still read from Redis. The database can finish a lost call just after that fill has
+// read its list, so there is a second fill one interval later. It never blocks.
+func (p *Publisher) Refill() {
+	p.again.Store(true)
+	p.refill.Store(true)
+}
 
 // ClubsChanged shows a visible article again that changed without a cleaning, for example
 // because it has a new club.
@@ -191,7 +197,7 @@ func (p *Publisher) sync(ctx context.Context, id int64) (visible bool, err error
 			return inCache(err)
 		}
 		if movedDown {
-			p.Refill()
+			p.refill.Store(true)
 		}
 		visible = true
 		return nil
@@ -245,6 +251,7 @@ func (p *Publisher) needsFill(ctx context.Context) (bool, error) {
 func (p *Publisher) fill(ctx context.Context) {
 	// Cleared before the start, so that a failure during the fill is not forgotten.
 	p.refill.Store(false)
+	again := p.again.Swap(false)
 	start := p.now()
 	n, err := p.fillAll(ctx)
 	if ctx.Err() != nil {
@@ -252,8 +259,14 @@ func (p *Publisher) fill(ctx context.Context) {
 	}
 	if err != nil {
 		p.log.Warn("Redis was not filled, will try again", "error", err)
+		if again {
+			p.again.Store(true)
+		}
 		p.failed(ctx, err)
 		return
+	}
+	if again {
+		p.refill.Store(true)
 	}
 	p.log.Info("Redis was filled", "articles", n, "took", p.now().Sub(start))
 }

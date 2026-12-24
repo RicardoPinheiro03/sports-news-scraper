@@ -23,9 +23,11 @@ type cleaned struct {
 
 // CompleteJob saves the clean title and the key of the clean text, which must already be in
 // the article storage. If another article has the same news, the two become one.
-func (s *Store) CompleteJob(ctx context.Context, job news.Job, cleanTitle string, cleanKey *string) (news.CompleteResult, error) {
+func (s *Store) CompleteJob(ctx context.Context, job news.Job, cleanTitle string, cleanKey *string) (_ news.CompleteResult, err error) {
+	ctx, end := s.limit(ctx, s.callLimit)
+	defer end(&err)
 	var res news.CompleteResult
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		n := cleaned{id: job.ArticleID, title: cleanTitle, textKey: cleanKey}
 		current, err := lockForComplete(ctx, tx, &n, job.Token)
 		if err != nil {

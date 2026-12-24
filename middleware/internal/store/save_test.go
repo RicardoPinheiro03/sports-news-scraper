@@ -103,7 +103,7 @@ func TestSaveRawChangedArticle(t *testing.T) {
 			a.Section, a.PublishedAt = nil, new(base.Add(time.Second))
 			res, err := s.SaveRaw(t.Context(), a, key)
 			must(t, err)
-			hidden := name == "premium" || name == "unknown" || name == "no text"
+			hidden := name == "premium" || name == "unknown"
 			equal(t, "result", res, news.SaveResult{ID: id, NeedsCleaning: true, Announce: hidden})
 			equal(t, "status", status(t, s, id), "raw")
 
@@ -264,4 +264,17 @@ func TestSaveCheckRejectsBadData(t *testing.T) {
 	if err := s.SaveCheck(t.Context(), c); !errors.Is(err, news.ErrRejected) {
 		t.Errorf("bad text: got %v, want ErrRejected", err)
 	}
+}
+
+func TestSaveRawKeepsTheTextOfAFreeArticleThatComesWithoutText(t *testing.T) {
+	s := newStore(t)
+	a := article("abola", "1")
+	id := saveClean(t, s, a, "Clean").VisibleID
+	a.SeenAt = a.SeenAt.Add(time.Hour)
+	res, err := s.SaveRaw(t.Context(), a, nil)
+	must(t, err)
+	equal(t, "result", res, news.SaveResult{ID: id, NeedsCleaning: true})
+	// The cleaner refuses a free article without text, and users keep the old one.
+	must(t, s.FailJob(t.Context(), *claim(t, s), "no text"))
+	equal(t, "text", same(visible(t, s, id).CleanTextKey, new("abola/clean/1")), true)
 }

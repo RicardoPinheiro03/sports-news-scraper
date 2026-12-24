@@ -13,6 +13,8 @@ import (
 // RawTextKey gives the storage key of the raw text that we have for an address. The key is
 // nil for an article without text. found is false for an unknown address.
 func (s *Store) RawTextKey(ctx context.Context, url string) (key *string, found bool, err error) {
+	ctx, end := s.limit(ctx, s.callLimit)
+	defer end(&err)
 	err = s.pool.QueryRow(ctx, `
 		SELECT a.raw_text_key FROM article_links l JOIN articles a ON a.id = l.article_id
 		WHERE l.url = $1`, url).Scan(&key)
@@ -27,9 +29,11 @@ func (s *Store) RawTextKey(ctx context.Context, url string) (key *string, found 
 
 // SaveRaw saves an article that the scraper read. rawKey points to its text, which must
 // already be in the article storage. The same message can be saved again without harm.
-func (s *Store) SaveRaw(ctx context.Context, a news.Raw, rawKey *string) (news.SaveResult, error) {
+func (s *Store) SaveRaw(ctx context.Context, a news.Raw, rawKey *string) (_ news.SaveResult, err error) {
+	ctx, end := s.limit(ctx, s.callLimit)
+	defer end(&err)
 	var res news.SaveResult
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := lock(ctx, tx, lockURL, a.URL); err != nil {
 			return err
 		}
@@ -120,8 +124,8 @@ func insertArticle(ctx context.Context, tx pgx.Tx, a news.Raw, rawKey *string) (
 
 // replaceArticle takes the new version when it is really new. The clean title and text stay
 // until the cleaning is done, so users still see the old version. But when the new version is
-// not free or has no text, the old clean text goes at once, because users must not read it any
-// more. hidden is true in that case.
+// not free, the old clean text goes at once, because users must not read it any more. hidden is
+// true in that case. A free version without a text is a mistake, so the old clean text stays.
 func replaceArticle(ctx context.Context, tx pgx.Tx, old *savedArticle, a news.Raw, rawKey *string) (changed, hidden bool, err error) {
 	seen := millis(a.SeenAt)
 	if seen.Before(old.updatedAt) {
@@ -141,7 +145,7 @@ func replaceArticle(ctx context.Context, tx pgx.Tx, old *savedArticle, a news.Ra
 			return false, false, nil
 		}
 	}
-	hidden = a.IsPremium == nil || *a.IsPremium || rawKey == nil
+	hidden = a.IsPremium == nil || *a.IsPremium
 	if _, err := tx.Exec(ctx, `
 		UPDATE articles SET title_raw = $2, section = $3, is_premium = $4, published_at = $5,
 		                    raw_text_key = $6, updated_at = $7, status = 'raw',
@@ -179,10 +183,12 @@ func newJob(ctx context.Context, tx pgx.Tx, id int64) error {
 }
 
 // SaveCheck saves the report of one check. A repeated report changes nothing.
-func (s *Store) SaveCheck(ctx context.Context, c news.Check) error {
+func (s *Store) SaveCheck(ctx context.Context, c news.Check) (err error) {
+	ctx, end := s.limit(ctx, s.callLimit)
+	defer end(&err)
 	// The numbers go to the database as bigint. So a number that is too large is an error
 	// of the database, which wrap knows, and not one of the driver.
-	_, err := s.pool.Exec(ctx, `
+	_, err = s.pool.Exec(ctx, `
 		INSERT INTO checks (website, started_at, ended_at, found, new, failed, error)
 		VALUES ($1, $2, $3, $4::bigint, $5::bigint, $6::bigint, $7)
 		ON CONFLICT (website, started_at) DO NOTHING`,

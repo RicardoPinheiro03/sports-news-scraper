@@ -41,7 +41,7 @@ type SaveResult struct {
 	// NeedsCleaning is true for a new or a changed article.
 	NeedsCleaning bool
 	// Announce is true when an article that users already see got a new club, or lost its old
-	// text because the new version is not free or has no text. Redis needs the new state now.
+	// text because the new version is not free. Redis needs the new state now.
 	Announce bool
 }
 

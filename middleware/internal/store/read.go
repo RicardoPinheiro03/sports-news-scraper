@@ -10,6 +10,10 @@ import (
 	"github.com/RicardoPinheiro03/sports-news-scraper/middleware/internal/news"
 )
 
+// errFunction ends the transaction when the function of WithVisible fails. It is not the error of
+// the function, because a slow Redis is not a problem of the database.
+var errFunction = errors.New("the function failed")
+
 // WithVisible calls f with the article as users see it now, or with nil when they can't see
 // it. No other WithVisible for this id runs until f returns, in any pod. So when f writes to
 // Redis, the last writer always has the newest version. An error of f is given back as it is.
@@ -17,10 +21,17 @@ import (
 // The context of f ends after 45 seconds, because PostgreSQL closes a transaction that does
 // nothing for longer than 60 seconds, and then the lock is gone.
 //
-// f must not call the Store: it holds one connection, and could wait forever for a second.
-func (s *Store) WithVisible(ctx context.Context, id int64, f func(context.Context, *news.Visible) error) error {
+// f must not call the Store: it holds one connection, and could wait in vain for a second.
+func (s *Store) WithVisible(ctx context.Context, id int64, f func(context.Context, *news.Visible) error) (err error) {
 	var fErr error
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+	defer func() { // after end, which must not change the error of f
+		if fErr != nil {
+			err = fErr
+		}
+	}()
+	ctx, end := s.limit(ctx, s.visibleCallLimit)
+	defer end(&err)
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := lock(ctx, tx, lockArticle, idKey(id)); err != nil {
 			return err
 		}
@@ -30,12 +41,11 @@ func (s *Store) WithVisible(ctx context.Context, id int64, f func(context.Contex
 		}
 		limited, cancel := context.WithTimeout(ctx, s.visibleLimit)
 		defer cancel()
-		fErr = f(limited, v)
-		return fErr
+		if fErr = f(limited, v); fErr != nil {
+			return errFunction
+		}
+		return nil
 	})
-	if fErr != nil {
-		return fErr
-	}
 	return wrap(fmt.Sprintf("read the article %d", id), err)
 }
 
@@ -58,7 +68,9 @@ func readVisible(ctx context.Context, tx pgx.Tx, id int64) (*news.Visible, error
 
 // CachedIDs gives the articles that belong in Redis, newest first: the newest feedSize of
 // all, and the newest clubSize of each club.
-func (s *Store) CachedIDs(ctx context.Context, feedSize, clubSize int) ([]int64, error) {
+func (s *Store) CachedIDs(ctx context.Context, feedSize, clubSize int) (_ []int64, err error) {
+	ctx, end := s.limit(ctx, s.callLimit)
+	defer end(&err)
 	rows, err := s.pool.Query(ctx, `
 		SELECT id FROM articles WHERE id IN (
 			(SELECT id FROM articles WHERE title IS NOT NULL

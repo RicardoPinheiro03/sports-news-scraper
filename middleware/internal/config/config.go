@@ -50,6 +50,7 @@ type Config struct {
 	CleanLease    time.Duration // how long a cleaning job belongs to one worker
 	CleanPoll     time.Duration // between two looks for a cleaning job
 	CacheInterval time.Duration // between two looks at Redis
+	DatabaseLimit time.Duration // for one call of the database
 }
 
 // Load reads the settings. An empty variable counts as not set. The error has all problems,
