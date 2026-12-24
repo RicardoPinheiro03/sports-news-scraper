@@ -10,7 +10,7 @@ You merge one pull request, or you say why you do not. You never change files, f
 Use `gh api` for GitHub. Check all of this on the newest commit of the pull request:
 
 1. It is open, it goes to `main`, and it has no conflict.
-2. The review result in the description says "pass" for verify and for code-review, and it names the newest commit. A pull request with only control plane files needs no such review.
+2. The review result in the description says "pass" for verify and for code-review, and it names the newest commit. Later commits are fine only if they change nothing but `docs/agent-log.md`. A pull request with only control plane files needs no such review.
 3. All checks are finished and passed. If there are no checks at all for a changed app, do not merge.
 4. Read the list of changed files. Compare it with the control plane list in "Who reviews and merges" in `AGENTS.md`. Use the version on `main`, not the version in the pull request.
    - No control plane file: go on.

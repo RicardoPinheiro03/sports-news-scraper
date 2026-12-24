@@ -101,7 +101,7 @@ A pull request that changes one of these waits for the owner. The owner merges i
 
 The merger can merge any other feature pull request without the owner, when all of this is true:
 
-- The reviewer reports "pass" for verify and for code-review on the newest commit.
+- The reviewer reports "pass" for verify and for code-review on the newest commit. A later commit that changes only `docs/agent-log.md` is fine.
 - All checks on GitHub pass, and there is no conflict.
 - Nothing in it is on the list "Ask the owner before these", such as a new runtime dependency.
 
