@@ -92,9 +92,10 @@ class NormalizerSuite extends munit.FunSuite:
     val expected = Limits(
       title = 1_000,
       content = 1_000_000,
-      tags = 1_000,
+      tags = 5_000,
+      formatting = 10_000,
       manyTags = 500,
-      manyTagsAtOnce = 2
+      manyTagsAtOnce = 3
     )
     assertEquals(Limits(), expected)
 
@@ -114,6 +115,15 @@ class NormalizerSuite extends munit.FunSuite:
     assertEquals(counting.normalize(tooMany), Left(TooManyTags(4)))
     assertEquals(counting.normalize(tooMany.copy(isPremium = None)), Left(TooManyTags(4)))
     assertEquals(cleaned, 1)
+
+  test("formatting tags with too many attributes are an error before any cleaning"):
+    val untouched = Normalizer(fakeText, (_, _) => fail("content was cleaned"))
+    val hostile = s"<b ${(1 to 400).map(i => s"a$i").mkString(" ")}>golo"
+    for isPremium <- Seq(None, Some(false)) do
+      val raw = article(content = Some(hostile), isPremium = isPremium)
+      assertEquals(untouched.normalize(raw), Left(TooManyAttributes))
+    val premium = article(content = Some(hostile), isPremium = Some(true))
+    assertEquals(untouched.normalize(premium), titleOnly)
 
   test("the tags of a premium article don't matter, because its content is never read"):
     val careful = Normalizer(fakeText, (_, _) => fail("premium content was read"), Limits(tags = 1))

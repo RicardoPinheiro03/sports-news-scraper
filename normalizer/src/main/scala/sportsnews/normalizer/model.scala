@@ -34,4 +34,8 @@ enum NormalizeError(val message: String):
   case TooLarge(field: String, limit: Int)
       extends NormalizeError(s"$field is longer than $limit characters")
   case TooManyTags(limit: Int) extends NormalizeError(s"content has more than $limit HTML tags")
+  case TooManyAttributes
+      extends NormalizeError(
+        "the formatting tags of the content have too many or too long attributes"
+      )
   case NoContent extends NormalizeError("a free article has no content after cleaning")

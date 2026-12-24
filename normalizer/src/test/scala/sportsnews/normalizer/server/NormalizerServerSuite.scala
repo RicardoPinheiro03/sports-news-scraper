@@ -120,8 +120,13 @@ class NormalizerServerSuite extends munit.FunSuite:
         Left((Code.INVALID_ARGUMENT, "content is longer than 1000000 characters"))
       )
       assertEquals(
-        problem(free(content = "<p>á" * 1_001)),
-        Left((Code.INVALID_ARGUMENT, "content has more than 1000 HTML tags"))
+        problem(free(content = "<p>á" * 5_001)),
+        Left((Code.INVALID_ARGUMENT, "content has more than 5000 HTML tags"))
+      )
+      val attributes = (1 to 400).map(i => s"a$i").mkString(" ")
+      assertEquals(
+        problem(free(content = s"<b $attributes>golo</b>")),
+        Left((Code.INVALID_ARGUMENT, NormalizeError.TooManyAttributes.message))
       )
       assertEquals(
         problem(free()),

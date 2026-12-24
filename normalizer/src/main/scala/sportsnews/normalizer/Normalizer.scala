@@ -4,17 +4,19 @@ import java.util.concurrent.Semaphore
 
 /** The largest raw article that we accept. The sizes are in characters.
   *
-  * Few characters can still need much memory: jsoup copies up to 12 open formatting tags, with all
-  * their attributes, into each new paragraph. So the tags have a limit too, and of the articles
-  * with more than `manyTags` tags only `manyTagsAtOnce` are cleaned at the same time. The numbers
-  * were measured with 4 cleaning threads and the memory of a container of 512 MB.
+  * Few characters can still need much memory and time: jsoup copies up to 12 open formatting tags,
+  * with all their attributes, into each new paragraph. So the number of tags has a limit, and the
+  * 12 largest formatting tags have one in points, see [[FormattingTags]]. Of the articles with more
+  * than `manyTags` tags only `manyTagsAtOnce` are cleaned at the same time. The numbers were
+  * measured with 4 cleaning threads and the memory of a container of 512 MB.
   */
 final case class Limits(
     title: Int = 1_000,
     content: Int = 1_000_000,
-    tags: Int = 1_000,
+    tags: Int = 5_000,
+    formatting: Int = 10_000,
     manyTags: Int = 500,
-    manyTagsAtOnce: Int = 2
+    manyTagsAtOnce: Int = 3
 )
 
 /** The rules for one article: what must be there, and what may go out. */
@@ -50,6 +52,9 @@ final class Normalizer(
         // Each tag starts with this sign. A sign in the text counts too, and that is fine.
         val tags = html.count(_ == '<')
         if tags > limits.tags then Left(NormalizeError.TooManyTags(limits.tags))
+        // Also with few tags: jsoup compares equal tags with each other, attribute by attribute.
+        else if !FormattingTags.areWithin(limits.formatting, html) then
+          Left(NormalizeError.TooManyAttributes)
         else
           val content =
             if tags <= limits.manyTags then cleanContent(raw.website, html)
