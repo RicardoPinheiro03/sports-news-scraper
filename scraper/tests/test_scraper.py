@@ -1,0 +1,137 @@
+import json
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+
+from sports_news.errors import PublishError
+from sports_news.fetcher import Fetcher
+from sports_news.publisher import JsonLinesPublisher
+from sports_news.scraper import Scraper
+from tests.conftest import FakeClock, FakeWebsite, ListPublisher, approved, fixture
+
+CLUB = "/futebol/benfica-450"
+FREE, INJURY, PREMIUM = (
+    "/noticias/benfica-vence-1001",
+    "/noticias/aguia-ferida-1002",
+    "/noticias/exclusivo-1003",
+)
+
+
+@pytest.fixture
+def publisher() -> ListPublisher:
+    return ListPublisher()
+
+
+@pytest.fixture
+def scraper(
+    website: FakeWebsite, fetcher: Fetcher, publisher: ListPublisher, clock: FakeClock
+) -> Scraper:
+    website.pages |= {
+        CLUB: httpx.Response(200, content=fixture("abola", "club")),
+        FREE: httpx.Response(200, content=fixture("abola", "article")),
+        INJURY: httpx.Response(200, content=fixture("abola", "article")),
+        PREMIUM: httpx.Response(200, content=fixture("abola", "premium")),
+    }
+    return Scraper(approved("abola"), "benfica", fetcher, publisher, clock)
+
+
+def test_second_check_reads_only_the_list(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher
+) -> None:
+    report, wait = scraper.check()
+    assert (report.found, report.new, report.failed, report.error) == (3, 3, 0, None)
+    assert wait == 300
+    # The oldest article goes first.
+    assert [a.url.rpartition("-")[2] for a in publisher.articles] == ["1003", "1002", "1001"]
+
+    website.requests.clear()
+    report, _ = scraper.check()
+    assert (report.found, report.new) == (3, 0)
+    assert website.paths() == ["/robots.txt", CLUB]
+    assert len(publisher.articles) == 3
+
+
+def test_reads_an_article_again_when_its_title_changes(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher
+) -> None:
+    scraper.check()
+    changed = fixture("abola", "club").replace("Lesão no".encode(), b"Susto no")
+    website.pages[CLUB] = httpx.Response(200, content=changed)
+    report, _ = scraper.check()
+    assert report.new == 1
+    assert publisher.articles[-1].url.endswith(INJURY)
+
+
+def test_one_broken_article_does_not_stop_the_others(
+    scraper: Scraper, website: FakeWebsite
+) -> None:
+    website.pages[INJURY] = httpx.Response(404)
+    report, _ = scraper.check()
+    assert (report.new, report.failed) == (2, 1)
+    for _ in range(4):
+        scraper.check()
+    assert website.paths().count(INJURY) == 3
+
+
+def test_an_article_that_was_not_delivered_is_sent_later(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher
+) -> None:
+    def club_page(request: httpx.Request) -> httpx.Response:
+        if "If-None-Match" in request.headers:
+            return httpx.Response(304)
+        return httpx.Response(200, headers={"ETag": '"1"'}, content=fixture("abola", "club"))
+
+    website.pages[CLUB] = club_page
+    publisher.error = PublishError("down")
+    report, _ = scraper.check()
+    assert (report.new, report.error) == (0, "down")
+
+    publisher.error = None
+    assert scraper.check()[0].new == 3
+    # Everything is delivered, so now the website may answer "not changed".
+    website.requests.clear()
+    report, _ = scraper.check()
+    assert (report.found, report.error) == (0, None)
+    assert website.paths() == ["/robots.txt", CLUB]
+
+
+def test_waits_a_day_when_blocked(scraper: Scraper, website: FakeWebsite) -> None:
+    website.pages[INJURY] = httpx.Response(403)
+    report, wait = scraper.check()
+    assert wait == 24 * 3600
+    assert report.error is not None
+    assert FREE not in website.paths()
+
+
+def test_slows_down_after_429_and_returns_slowly(scraper: Scraper, website: FakeWebsite) -> None:
+    good = website.pages[CLUB]
+    website.pages[CLUB] = httpx.Response(429)
+    assert [scraper.check()[1] for _ in range(2)] == [600, 1200]
+    website.pages[CLUB] = httpx.Response(429, headers={"Retry-After": "9000"})
+    assert scraper.check()[1] == 9000
+    website.pages[CLUB] = good
+    assert [scraper.check()[1] for _ in range(4)] == [1200, 600, 300, 300]
+
+
+def test_checks_less_often_at_night(scraper: Scraper, clock: FakeClock) -> None:
+    clock.start = datetime(2026, 7, 1, 1, tzinfo=UTC)
+    assert scraper.check()[1] == 900
+
+
+def test_empty_club_page_is_an_error(scraper: Scraper, website: FakeWebsite) -> None:
+    website.pages[CLUB] = httpx.Response(200, text="<html><body></body></html>")
+    report, _ = scraper.check()
+    assert report.error is not None and "no articles" in report.error
+
+
+def test_json_output_keeps_accents(
+    scraper: Scraper, publisher: ListPublisher, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sys
+
+    scraper.check()
+    JsonLinesPublisher(sys.stdout).publish(publisher.articles[-1])
+    output = capsys.readouterr().out
+    assert output.count("\n") == 1
+    assert "começou" in json.loads(output)["content_raw"]

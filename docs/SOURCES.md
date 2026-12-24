@@ -2,12 +2,12 @@
 
 Checked on 2026-12-24 from summaries of `robots.txt`, the A Bola terms and the Record subscriber terms. The O Jogo terms could not be opened. The owner must read the full terms before approval. This is not legal advice.
 
-**No source is approved yet.** Only the owner can approve one.
+Only the owner can approve a source. **The owner approved A Bola and Record on 2026-12-24**, for private use, after seeing the points about their terms in this table.
 
 | Source | State | robots.txt | Terms |
 |---|---|---|---|
-| A Bola | `pending` | General agents allowed, with blocked paths | Unclear: one part allows copies for information with the source named, another needs permission |
-| Record | `pending` | General agents allowed, with blocked paths | Forbid reproduction without written permission |
+| A Bola | `approved` | General agents allowed, with blocked paths | Unclear: one part allows copies for information with the source named, another needs permission |
+| Record | `approved` | General agents allowed, with blocked paths | Forbid reproduction without written permission |
 | O Jogo | `blocked` | Header forbids crawlers and offers a user license | Permission needed |
 | SAPO | `pending` | Not checked. It refused an automatic page reader on 2026-12-24 | Not checked |
 

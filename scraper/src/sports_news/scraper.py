@@ -1,0 +1,130 @@
+"""Checks one club page again and again, and publishes its new articles."""
+
+import logging
+from collections.abc import Mapping
+
+from sports_news.clock import Clock
+from sports_news.errors import (
+    BlockedError,
+    PublishError,
+    RateLimitedError,
+    ScraperError,
+)
+from sports_news.fetcher import Fetcher
+from sports_news.models import LISBON, CheckReport
+from sports_news.parser import parse_article, parse_club_page
+from sports_news.publisher import Publisher
+from sports_news.sources import Source, club_page
+
+MIN_INTERVAL = 300.0
+MAX_INTERVAL = 3600.0
+BLOCKED_WAIT = 24 * 3600.0
+NIGHT_HOURS = range(0, 7)
+NIGHT_FACTOR = 3
+MAX_ATTEMPTS = 3
+
+log = logging.getLogger(__name__)
+
+
+class Scraper:
+    def __init__(
+        self,
+        source: Source,
+        club: str,
+        fetcher: Fetcher,
+        publisher: Publisher,
+        clock: Clock,
+        interval: float = MIN_INTERVAL,
+    ) -> None:
+        self._source = source
+        self._club = club
+        self._page_url = club_page(source, club)
+        self._fetcher = fetcher
+        self._publisher = publisher
+        self._clock = clock
+        self._interval = max(interval, MIN_INTERVAL)
+        self._slowdown = 1.0
+        self._seen: dict[str, str] = {}
+        """Articles of the last check that are done: address -> title in the list."""
+        self._attempts: dict[tuple[str, str], int] = {}
+        self._validators: Mapping[str, str] = {}
+
+    def run_forever(self) -> None:
+        while True:
+            _, wait = self.check()
+            log.info("next check in %.0f seconds", wait)
+            self._clock.sleep(wait)
+
+    def check(self) -> tuple[CheckReport, float]:
+        """Check the club page once. Also give the seconds to wait before the next check."""
+        now = self._clock.now()
+        report = CheckReport(website=self._source.name, started_at=now, ended_at=now)
+        wait: float | None = None
+        try:
+            self._collect(report)
+            self._slowdown = max(1.0, self._slowdown / 2)
+        except BlockedError as error:
+            report.error = str(error)
+            wait = BLOCKED_WAIT
+        except RateLimitedError as error:
+            report.error = str(error)
+            self._slowdown = min(self._slowdown * 2, MAX_INTERVAL / MIN_INTERVAL)
+            wait = max(error.retry_after or 0.0, self._next_interval())
+        except ScraperError as error:
+            report.error = str(error)
+        report.ended_at = self._clock.now()
+        level = logging.ERROR if report.error or report.failed else logging.INFO
+        log.log(level, "check finished: %s", report.model_dump_json())
+        return report, self._next_interval() if wait is None else wait
+
+    def _collect(self, report: CheckReport) -> None:
+        self._fetcher.forget_robots()
+        page = self._fetcher.get(self._page_url, self._validators)
+        if page is None:
+            return
+        # Forget them until this check ends well. If not, a 304 would hide unfinished articles.
+        self._validators = {}
+        listed = parse_club_page(self._source, page)
+        report.found = len(listed)
+        self._seen = {url: title for url, title in self._seen.items() if url in listed}
+        self._attempts = {key: n for key, n in self._attempts.items() if key[0] in listed}
+
+        # The newest article is first on the page. Publish the oldest one first.
+        for url, title in reversed(listed.items()):
+            if self._seen.get(url) == title:
+                continue
+            try:
+                self._collect_article(url)
+            except (BlockedError, RateLimitedError, PublishError):
+                report.failed += 1
+                raise
+            except ScraperError as error:
+                report.failed += 1
+                log.error("article failed: %s", error)
+                if self._give_up(url, title):
+                    self._seen[url] = title
+            else:
+                report.new += 1
+                self._seen[url] = title
+
+        if all(url in self._seen for url in listed):
+            self._validators = page.validators
+
+    def _collect_article(self, url: str) -> None:
+        page = self._fetcher.get(url)
+        if page is None:
+            raise ScraperError(f"{url} answered 304 to a normal request")
+        article = parse_article(self._source, page, url, self._club, self._clock.now())
+        self._publisher.publish(article)
+
+    def _give_up(self, url: str, title: str) -> bool:
+        """Do not request a broken article at every check, forever."""
+        attempts = self._attempts.get((url, title), 0) + 1
+        self._attempts[(url, title)] = attempts
+        return attempts >= MAX_ATTEMPTS
+
+    def _next_interval(self) -> float:
+        interval = self._interval * self._slowdown
+        if self._clock.now().astimezone(LISBON).hour in NIGHT_HOURS:
+            interval *= NIGHT_FACTOR
+        return interval

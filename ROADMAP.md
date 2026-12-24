@@ -4,7 +4,7 @@ States: `[ ]` open, `[x]` done. Task rules are in `AGENTS.md`. The design is in 
 
 ## Milestone 1: collect the Benfica news
 
-### [ ] T01 Scraper project setup
+### [x] T01 Scraper project setup
 Depends on: none
 
 - `uv` project in `scraper/` with a `src` layout, Ruff, mypy and pytest.
@@ -12,13 +12,13 @@ Depends on: none
 - GitHub Actions runs all checks on each pull request, with read-only permissions.
 - `README.md` explains setup and use.
 
-### [ ] T02 Article message and link cleanup
+### [x] T02 Article message and link cleanup
 Depends on: T01
 
 - The article message has the fields that the data model needs, and its format is in `contracts/`.
 - Tests cover tracking parameters, fragments, host case and Lisbon time in summer and winter.
 
-### [ ] T03 Fetcher
+### [x] T03 Fetcher
 Depends on: T01
 
 - Follows the website rules in "Failure rules" and the request rules in `docs/SOURCES.md`.
@@ -31,6 +31,7 @@ Depends on: T02
 - Each website has its XPath rules and its Benfica page in the club map.
 - Each reader has the three parser tests from `AGENTS.md`.
 - Premium articles have a title and no text.
+- Open: the XPath rules exist, but nobody has checked them on a real page yet.
 
 ### [ ] T05 Check loop and RabbitMQ
 Depends on: T03, T04
@@ -38,8 +39,9 @@ Depends on: T03, T04
 - One always-on container per website, with the two heartbeat settings.
 - A link is marked as seen only after RabbitMQ confirms the message.
 - One failed website does not stop the others.
+- Open: the check loop is done. The container, the settings from environment variables and RabbitMQ are not. Articles go to the output as JSON lines until then.
 
-### [ ] T06 Source approval (owner only)
+### [x] T06 Source approval (owner only)
 Depends on: none
 
 - At least one source is `approved` in `docs/SOURCES.md`.
