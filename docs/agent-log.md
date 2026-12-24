@@ -5,3 +5,4 @@ After about 10 tasks, use this table to check the score limits in `AGENTS.md`.
 
 | Date | Task | Component | Score | Model | Builders | Review rounds | Result |
 |---|---|---|---|---|---|---|---|
+| 2026-12-24 | Normalizer, first version (no roadmap task yet) | normalizer | 7 | Opus | 3 | | |
