@@ -197,6 +197,11 @@ class Scraper:
         problems: list[ScraperError] = []
         broken: list[_ListPage] = []
         good = 0
+        # A club that did not answer an hour ago still counts as failed.
+        silent = sum(
+            self._memory.waits_for(page.url, "") is Failure.TEMPORARY
+            for page in self._clubs.values()
+        )
         while waiting:
             club, page = waiting.popleft()
             try:
@@ -204,7 +209,7 @@ class Scraper:
             except ScraperError as error:
                 if self._must_stop(error):
                     self._mark_failure(page.url, "", error)
-                    self._mark_broken(broken, len(problems), len(problems) + good)
+                    self._mark_broken(broken, silent + len(problems) + 1, good)
                     self._is_skipped(club, page, report)
                     raise
                 if _is_page_problem(error):
@@ -218,22 +223,24 @@ class Scraper:
                 good += 1
                 self._temporary_in_a_row = 0
                 self._memory.mark_good(page.url, "")
-            if broken and not good and not waiting and others:
-                # Is it these pages, or the whole website? Read others until one works.
+            if broken and good < silent + len(problems) and not waiting and others:
+                # Is it these pages, or the whole website? Read others to find out.
                 others[0][1].due = 1
                 waiting.append(others.popleft())
         if problems and len(problems) == len(clubs):
             report.error = first_error  # The error below says the same.
-            raise problems[0]
-        return self._mark_broken(broken, len(problems), len(clubs))
+            if not broken:
+                raise problems[0]
+            _add_error(report, str(problems[0]))
+        return self._mark_broken(broken, silent + len(problems), good)
 
-    def _mark_broken(self, broken: list[_ListPage], failed: int, clubs: int) -> bool:
-        """Count a failure for each broken page, but only if most clubs do not fail.
+    def _mark_broken(self, broken: list[_ListPage], failed: int, good: int) -> bool:
+        """Count a failure for each broken page, but only if as many clubs work as fail.
 
-        When most of them fail, the whole website probably has a problem. It can end soon, so no
+        When more of them fail, the whole website probably has a problem. It can end soon, so no
         club has to wait a day for it. The result is then False.
         """
-        if broken and failed * 2 > clubs:
+        if broken and failed > good:
             return False
         for page in broken:
             self._memory.mark_failed(page.url, "", Failure.BROKEN)

@@ -228,12 +228,13 @@ def test_clubs_do_not_wait_a_day_when_the_problem_starts_during_a_check(
 def test_a_broken_club_counts_when_another_one_stops_the_check(
     scraper: Scraper, website: FakeWebsite, clubs: dict[str, str]
 ) -> None:
-    website.pages |= {BRAGA: httpx.Response(404), PORTO: httpx.Response(429)}
+    stop, *_ = add_clubs(website, clubs, 1)
+    website.pages |= {PORTO: httpx.Response(404), stop: httpx.Response(429)}
     for _ in range(12):
-        # Benfica gets news each time, so one club page always works.
+        # There is news each time, so Benfica and Braga are read, and work.
         website.pages |= {LATEST: links(f"b-{len(website.requests)}")}
         scraper.check()
-    assert website.paths().count(BRAGA) == 3
+    assert website.paths().count(PORTO) == 3
 
 
 def add_clubs(website: FakeWebsite, clubs: dict[str, str], count: int) -> list[str]:
@@ -272,7 +273,8 @@ def test_clubs_without_an_answer_count_as_failed_too(
         BRAGA: httpx.Response(503),
         PORTO: httpx.Response(404),
     }
-    assert [scraper.check()[1] for _ in range(3)] == [600, 1200, 2400]
+    # Braga waits an hour after three tries. In that time it still counts as failed.
+    assert [scraper.check()[1] for _ in range(9)] == [600, 1200, 2400, *[3600] * 6]
     website.pages |= {BENFICA: links("b-1"), PORTO: links("p-1")}
     before = website.paths().count(BENFICA)
     scraper.check()
@@ -296,6 +298,56 @@ def test_an_outage_that_stops_the_check_does_not_make_clubs_wait_a_day(
         scraper.check()
     website.pages |= good
     assert scraper.check()[0].error is None
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_the_page_that_stops_the_check_counts_as_failed(
+    scraper: Scraper, website: FakeWebsite, clubs: dict[str, str], status: int
+) -> None:
+    # Two clubs work. Then one or two are broken, and the last ones stop the check.
+    add_clubs(website, clubs, 2)
+    good = dict(website.pages)
+    website.pages |= {PORTO: BROKEN, "/futebol/club0-1": BROKEN}
+    website.pages["/futebol/club1-1"] = httpx.Response(status)
+    if status == 503:
+        website.pages["/futebol/club0-1"] = httpx.Response(status)
+    for _ in range(5):
+        # There is news each time, so all clubs are read.
+        website.pages[LATEST] = links(f"b-{len(website.requests)}")
+        scraper.check()
+    before = website.paths().count(PORTO)
+    website.pages |= good
+    scraper.check()
+    assert website.paths().count(PORTO) == before + 1
+
+
+def test_more_clubs_are_read_until_as_many_work_as_fail(
+    scraper: Scraper, website: FakeWebsite, clubs: dict[str, str]
+) -> None:
+    *_, first, second = add_clubs(website, clubs, 4)
+    scraper.check()
+    # In the second reading, the last two break. Then all break, except Benfica.
+    website.pages |= {first: BROKEN, second: BROKEN}
+    scraper.check()
+    website.pages |= {path: BROKEN for path in website.pages if path.startswith("/futebol/")}
+    website.pages[BENFICA] = links("b-1")
+    for _ in range(4):
+        report, wait = scraper.check()
+        assert report.error is not None and "skipped" not in report.error
+    assert wait == 3600
+
+
+def test_a_waiting_article_is_sent_when_all_club_pages_break(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher
+) -> None:
+    article = website.pages["/noticias/g-1"]
+    website.pages["/noticias/g-1"] = httpx.Response(503)
+    scraper.check()
+    website.pages |= dict.fromkeys((BENFICA, BRAGA, PORTO), BROKEN)
+    website.pages["/noticias/g-1"] = article
+    report, wait = scraper.check()
+    assert ("g-1", ("braga",)) in sent(publisher)
+    assert report.error is not None and wait > 300
 
 
 def test_counting_the_pages_stops_when_the_website_is_down(

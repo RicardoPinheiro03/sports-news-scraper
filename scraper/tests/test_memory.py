@@ -75,6 +75,19 @@ def test_waits_after_too_many_failures(
     assert memory.wait_time(URL, "A") == 0
 
 
+def test_says_which_failure_makes_a_page_wait(memory: Memory, clock: FakeClock) -> None:
+    assert memory.waits_for("page", "") is None
+    for _ in range(3):
+        assert memory.waits_for("page", "") is None
+        memory.mark_failed("page", "", Failure.TEMPORARY)
+    assert memory.waits_for("page", "") is Failure.TEMPORARY
+    clock.sleep(3600)
+    assert memory.waits_for("page", "") is None
+    for _ in range(3):
+        memory.mark_failed("page", "", Failure.BROKEN)
+    assert memory.waits_for("page", "") is Failure.BROKEN
+
+
 def test_a_good_answer_deletes_the_failures(memory: Memory) -> None:
     for _ in range(5):
         memory.mark_failed(URL, "A", Failure.BLOCKED)
