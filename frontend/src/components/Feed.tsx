@@ -1,0 +1,95 @@
+import { useEffect, useState } from 'react';
+import { SignInRequiredError, type Article, type Filter, type NewsApi } from '../api/types';
+import { formatTime, groupByDay } from '../dates';
+import { ArticleRow } from './ArticleRow';
+
+interface Props {
+  api: NewsApi;
+  clock: () => Date;
+  filter: Filter;
+}
+
+type Status = 'loading' | 'ready' | 'failed' | 'sign-in';
+
+interface Loaded {
+  articles: Article[];
+  nextCursor: string | null;
+  at: Date;
+}
+
+/** The news of one filter. Give it a new `key` when the filter changes. */
+export function Feed({ api, clock, filter }: Props) {
+  const [status, setStatus] = useState<Status>('loading');
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  // Each new job starts one request, which continues after the given articles.
+  const [job, setJob] = useState<{ after: Loaded | null }>({ after: null });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { after } = job;
+    api
+      .listArticles(filter, after?.nextCursor ?? null, controller.signal)
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        const known = after?.articles ?? [];
+        const ids = new Set(known.map(({ id }) => id));
+        setLoaded({
+          articles: [...known, ...page.articles.filter(({ id }) => !ids.has(id))],
+          nextCursor: page.nextCursor,
+          at: after?.at ?? clock(),
+        });
+        setStatus('ready');
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setStatus(error instanceof SignInRequiredError ? 'sign-in' : 'failed');
+      });
+    return () => controller.abort();
+  }, [api, clock, filter, job]);
+
+  function loadNext() {
+    setStatus('loading');
+    setJob({ after: loaded });
+  }
+
+  const days = loaded ? groupByDay(loaded.articles, loaded.at) : [];
+
+  return (
+    <div className="feed" aria-busy={status === 'loading'}>
+      {loaded && <p className="updated">Atualizado às {formatTime(loaded.at)}</p>}
+
+      {days.map((day) => (
+        <section key={day.key} aria-label={day.label}>
+          <h2>{day.label}</h2>
+          {day.articles.map((article) => (
+            <ArticleRow key={article.id} article={article} />
+          ))}
+        </section>
+      ))}
+
+      <div role="status">
+        {status === 'loading' && <p className="message">A carregar notícias…</p>}
+        {status === 'ready' && days.length === 0 && (
+          <p className="message">Ainda não há notícias aqui. Escolhe outro clube ou competição.</p>
+        )}
+        {status === 'sign-in' && (
+          <p className="message">Para ver as notícias, carrega em Entrar no topo da página.</p>
+        )}
+        {status === 'failed' && (
+          <p className="message">Não foi possível carregar as notícias. Tenta outra vez.</p>
+        )}
+      </div>
+
+      {status === 'failed' && (
+        <button type="button" className="button" onClick={loadNext}>
+          Tentar de novo
+        </button>
+      )}
+      {status === 'ready' && loaded?.nextCursor != null && (
+        <button type="button" className="button" onClick={loadNext}>
+          Mostrar mais
+        </button>
+      )}
+    </div>
+  );
+}
