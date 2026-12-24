@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: backend
+  threads:
+    virtual:
+      enabled: true
+  main:
+    banner-mode: "off"
+
+server:
+  shutdown: graceful
+  # The frontend's web server passes on the original address.
+  forward-headers-strategy: framework
