@@ -1,5 +1,6 @@
 """Clean addresses, so that the same article always has the same address."""
 
+from collections.abc import Collection
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -25,14 +26,19 @@ def absolute_url(base: str, link: str) -> str:
     return url
 
 
-def clean_url(url: str) -> str:
-    """Lowercase the host and remove the fragment and the tracking parameters."""
+def clean_url(url: str, hosts: Collection[str] = ()) -> str:
+    """Remove the fragment, the tracking parameters and the final slash.
+
+    `hosts` are the hosts of one website. The clean address uses the one with `www.`.
+    """
     parts = urlsplit(absolute_url("", url))
+    host = parts.netloc.lower()
+    if host in hosts and f"www.{host}" in hosts:
+        host = f"www.{host}"
     query = [
         (key, value)
         for key, value in parse_qsl(parts.query, keep_blank_values=True)
         if key.lower() not in _TRACKING and not key.lower().startswith("utm_")
     ]
-    return urlunsplit(
-        (parts.scheme.lower(), parts.netloc.lower(), parts.path, urlencode(query), "")
-    )
+    path = parts.path.rstrip("/") or "/"
+    return urlunsplit((parts.scheme.lower(), host, path, urlencode(query), ""))

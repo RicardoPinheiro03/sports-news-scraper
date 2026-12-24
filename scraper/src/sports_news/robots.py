@@ -23,7 +23,7 @@ class _Group:
 class Robots:
     def __init__(self, text: str, agent: str) -> None:
         groups = _parse(text)
-        agent = agent.lower()
+        agent = _product(agent)
         chosen = [g for g in groups if agent in g.agents] or [g for g in groups if "*" in g.agents]
         self._rules = [rule for group in chosen for rule in group.rules]
         self.crawl_delay = max((group.delay for group in chosen), default=0.0)
@@ -66,6 +66,11 @@ def _normal(path: str) -> str:
     return re.sub("%([0-9a-fA-F]{2})", decode, quote(path, safe=string.punctuation))
 
 
+def _product(agent: str) -> str:
+    """The name without the version: `Name/0.1` is `name`."""
+    return agent.partition("/")[0].strip().lower()
+
+
 def _parse(text: str) -> list[_Group]:
     groups: list[_Group] = []
     in_header = False
@@ -77,7 +82,7 @@ def _parse(text: str) -> list[_Group]:
         if key == "user-agent":
             if not in_header:
                 groups.append(_Group())
-            groups[-1].agents.append(value.lower())
+            groups[-1].agents.append(_product(value))
             in_header = True
         elif key in {"allow", "disallow", "crawl-delay"}:
             in_header = False

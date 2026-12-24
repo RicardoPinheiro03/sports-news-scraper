@@ -2,6 +2,7 @@
 
 import codecs
 import logging
+import re
 import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from sports_news.errors import (
     FetchError,
     ForbiddenUrlError,
     RateLimitedError,
+    RobotsError,
     SourceNotApprovedError,
     TemporaryError,
 )
@@ -119,7 +121,13 @@ class Fetcher:
     def _robots_for(self, url: str) -> Robots:
         host = urlsplit(url).netloc.lower()
         if host not in self._robots:
-            self._robots[host] = Robots(self._read_robots(host), AGENT)
+            try:
+                text = self._read_robots(host)
+            except (BlockedError, RateLimitedError, TemporaryError):
+                raise
+            except FetchError as error:
+                raise RobotsError(f"no rules from {host}: {error}") from error
+            self._robots[host] = Robots(text, AGENT)
         return self._robots[host]
 
     def _read_robots(self, host: str) -> str:
@@ -131,7 +139,10 @@ class Fetcher:
                 url = absolute_url(url, location)
                 continue
             if answer.status == 200:
-                return answer.body.decode("utf-8", errors="replace")
+                text = answer.body.decode("utf-8", errors="replace").removeprefix("\ufeff")
+                if _is_html(answer, text):
+                    raise FetchError(f"{url} is a web page, not a list of rules")
+                return text
             if answer.status in (404, 410):
                 return ""  # The website has no rules.
             raise FetchError(f"can't read {url}: it answered {answer.status}")
@@ -231,6 +242,14 @@ class Fetcher:
 
 def _new_gzip() -> "zlib._Decompress":
     return zlib.decompressobj(16 + zlib.MAX_WBITS)
+
+
+def _is_html(answer: _Answer, text: str) -> bool:
+    """Some websites send real rules with the type HTML, so look at the text too."""
+    if text.lstrip().startswith("<"):
+        return True
+    is_html = "html" in answer.headers.get("Content-Type", "").lower()
+    return is_html and not re.search(r"^\s*user-agent\s*:", text, re.IGNORECASE | re.MULTILINE)
 
 
 def _redirect(answer: _Answer) -> str | None:
