@@ -62,7 +62,8 @@ PWA backend, PWA frontend and Keycloak. Tasks are written after milestone 2.
 
 - Seven days run without manual repair.
 - Each failure in the "Failure rules" table has a test.
-- Owner decision: where the system runs, and a monthly budget.
+- The system moves to a Kubernetes cluster.
+- Owner decision: where the cluster runs, and a monthly budget.
 
 ## Later
 

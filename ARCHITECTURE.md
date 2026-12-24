@@ -426,6 +426,19 @@ The main idea: one broken part must not lose news or stop the other parts.
 - If the middleware stops after saving but before it updates Redis, it repairs Redis at the next start.
 - Two copies of one article can't be saved at the same moment, because the address is unique in the database.
 
+**Restarts and Kubernetes**
+
+The owner wants to run the system on a Kubernetes cluster later. Kubernetes can then restart a stopped app or start a new pod. Before that, Docker restarts the containers.
+
+A restart brings an app back, but it does not bring back lost messages. So the rules above stay necessary. To make the move easy, every app follows these rules from the start:
+
+- It keeps nothing important in the container. A new pod can take over at any time.
+- It reads its settings and secrets from environment variables.
+- It has a health check, so that Docker or Kubernetes knows when to restart it.
+- When it is asked to stop, it finishes or gives back its current message first.
+- Each website has exactly one scraper pod. Two pods would send twice as many requests.
+- The middleware, the normalizer and the PWA backend can have more than one pod.
+
 **How we prove it**
 
 - Each row in the table above has a test: stop that part, start it again, and check that no news is lost or saved twice.
@@ -450,5 +463,6 @@ The main idea: one broken part must not lose news or stop the other parts.
 | D12 | Keep only the newest version of an article | Shows the article as it is on the newspaper's website | Old versions are needed |
 | D13 | PWA backend in Java with Spring Boot, frontend in React | One versioned API for the PWA and a later Android app | No plan to change |
 | D14 | Keycloak with Google or password, always 2FA, no sign-up | Our code never handles passwords | The app becomes public |
+| D15 | Docker now, Kubernetes later | Restarts and new pods without manual work | No plan to change |
 
-Still open: the storage tool (Garage is proposed), how long to keep the raw text (30 days is proposed), a check interval under 5 minutes, and where the system runs.
+Still open: the storage tool (Garage is proposed), how long to keep the raw text (30 days is proposed), a check interval under 5 minutes, and where the Kubernetes cluster runs.
