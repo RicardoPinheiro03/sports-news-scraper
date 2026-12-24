@@ -195,6 +195,15 @@ Serves as a cache. Users should access Redis in order to not fustigate the datab
 
 Should be a intersection between the middleware and the PWA. Should hold the data about everything news articles, either raw or cleaned. PostgreSQL.
 
+How the article text is stored:
+
+- PostgreSQL keeps two versions of each free article: the raw text, as the scraper read it, and the clean text, which the PWA shows.
+- "Raw" is only the article part of the page, not the full page. No images.
+- The raw text lets us clean an article again when the normalizer improves, without a new request to the newspaper.
+- Proposed: delete the raw text after 30 days and keep the clean text.
+- A premium article has a title and a link, and no text.
+- Redis holds only a copy of recent news. PostgreSQL is the only place where the text is safe.
+
 ### PWA
 
 Backend and frontend. Should use the "good" database or Redis, in case of not forcing the user to request constantly to the database.
