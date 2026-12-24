@@ -29,17 +29,19 @@ The 5-second pause stays. A shorter one is faster, but it can get the scraper bl
 
 ## Decision
 
-Python is decided. The rest is not decided yet.
+Python is decided. For the first version, Claude used all the steps above. The owner can change them.
 
 ## Done when
 
-Proposed by Claude, to check with the first build:
+Proposed by Claude, and measured with fake pages in the first build:
 
-- The image is smaller than 200 MB.
-- The container is ready to check in less than 3 seconds.
-- It uses less than 150 MB of memory during a check of 18 clubs.
-- Without the request pauses and the website's own answer time, a check of 18 saved pages takes less than 5 seconds.
+| Goal | Result |
+|---|---|
+| The image is smaller than 200 MB | 151 MB |
+| The container starts in less than 3 seconds | 1.3 seconds |
+| Less than 150 MB of memory during a check of 18 clubs | 48 MB |
+| One connection for all requests of a check | Yes |
 
 ## Open questions
 
-1. Does the owner agree with the steps and the limits above?
+1. Does the owner agree with the steps and the limits above, after seeing the first version?

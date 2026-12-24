@@ -18,14 +18,18 @@ The scraper brings the news of the Primeira Liga clubs from A Bola and Record: t
 
 ## Decision
 
-Not decided yet.
+The owner asked for a first version without more questions, so Claude chose this. The owner can change it:
+
+- At the first start, the scraper brings all articles that are on the first page of each club: about 4 for each club on A Bola, and 20 to 27 on Record.
+- After a restart it does the same again. The middleware removes the repeated articles.
 
 Already in `ARCHITECTURE.md`: a premium article has a title and a link, but no text.
 
 ## Done when
 
-Written after the decision.
+- Each of the 18 clubs has news from both websites after the first check.
+- An article without a clear sign that it is free has no text.
 
 ## Open questions
 
-1. Which articles does the scraper bring at its first start?
+1. Does the owner agree with the choice for the first start?
