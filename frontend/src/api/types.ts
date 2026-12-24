@@ -19,16 +19,32 @@ export interface ArticlePage {
   nextCursor: string | null;
 }
 
+/** One part of the clean text of an article. It is never HTML. */
+export type ContentPart =
+  { type: 'paragraph' | 'subheading' | 'quote'; text: string } | { type: 'list'; items: string[] };
+
+/** One article with its text, as `GET /api/v1/articles/{id}` gives it. */
+export interface FullArticle extends Article {
+  /** Null for a premium article: we never have its text. */
+  content: ContentPart[] | null;
+}
+
 export type Filter =
   { kind: 'all' } | { kind: 'club'; id: string } | { kind: 'league'; id: string };
 
 export interface NewsApi {
   listArticles(filter: Filter, cursor: string | null, signal: AbortSignal): Promise<ArticlePage>;
+  getArticle(id: number, signal: AbortSignal): Promise<FullArticle>;
 }
 
 /** The backend wants a sign-in first (401). */
 export class SignInRequiredError extends Error {
   override name = 'SignInRequiredError';
+}
+
+/** The backend does not have this article (404). */
+export class ArticleNotFoundError extends Error {
+  override name = 'ArticleNotFoundError';
 }
 
 /** The backend failed, or its answer does not have the expected format. */
