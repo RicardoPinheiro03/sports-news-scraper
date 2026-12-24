@@ -59,8 +59,9 @@ Refined version, proposed by Claude and still under discussion:
  |  one container per website   |
  |                              |
  |  1. check robots.txt         |     +-----------+
- |  2. fetch each club page     |---->| newspaper |
- |  3. read it with XPath       |     +-----------+
+ |  2. light check, then the    |---->| newspaper |
+ |     club pages with news     |     +-----------+
+ |  3. read them with XPath     |
  |  4. validate, tag = club     |
  +------------------------------+
                 |
@@ -77,12 +78,18 @@ Refined version, proposed by Claude and still under discussion:
 #### Tags and the club map
 
 - A tag is a club. It comes from the page where the scraper found the article, not from words in the title.
-- The club map lists, for each website, the club and the address of its news page. The scraper visits only these pages.
+- The club map lists, for each website, the club and the address of its news page. Apart from the list of latest news, the scraper visits only these pages.
 - An article on two club pages, such as a derby, is one article with two tags.
 - A page in the map must always have news. If the scraper finds none, it reports an error, because the address or the layout has changed.
 
 #### Rate Limits
-In order to resolve the **rate-limiting**: a proxy can be added between each scraper instance, avoiding the rate-limit issue.
+
+The scraper stays far below the limits of each website, so it does not need a proxy.
+
+- **Light check:** at each check, read only the website's list of latest news. Visit a club page only when that list shows something new.
+- **Ask for changes only:** use `ETag` and `Last-Modified` when the website supports them.
+- **Flexible heartbeat:** check less often at night. After a "too many requests" answer (429), wait and check less often, then return slowly to the normal speed.
+- **Blocked:** stop this scraper and report it. The other scrapers continue, and the PWA shows the saved news with the time of the last update.
 
 #### Alternative source
 
