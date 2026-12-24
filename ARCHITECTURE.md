@@ -88,7 +88,7 @@ Refined version, which we build:
 
 The scraper stays far below the limits of each website, so it does not need a proxy.
 
-- **Light check:** at each check, read only the website's list of latest news. Visit a club page only when that list shows something new.
+- **Light check:** at each check, read only the website's list of latest news. Visit a club page only when that list shows something new. While the scraper follows only one club, the club page is that list, so there is no extra request.
 - **Ask for changes only:** use `ETag` and `Last-Modified` when the website supports them.
 - **Flexible heartbeat:** check less often at night. After a "too many requests" answer (429), wait and check less often, then return slowly to the normal speed.
 - **Blocked:** stop checking this website and try one request per day. The other scrapers continue, and the PWA shows the saved news with the time of the last update.
@@ -397,9 +397,11 @@ The main idea: one broken part must not lose news or stop the other parts.
 - Wait at most 10 seconds for an answer.
 - Try again at most 3 times after a timeout or a server error (5xx), and wait longer each time.
 - "Too many requests" (429): wait as long as the website asks (`Retry-After`), then check less often.
-- Blocked (401, 403 or a CAPTCHA): stop checking this website for 24 hours, then send one request. If it is still blocked, wait 24 hours again. Do not try to get around the block.
+- Blocked (401, 403 or a CAPTCHA): stop checking this website for 24 hours, then read `robots.txt` and one page. If it is still blocked, wait 24 hours again. Do not try to get around the block.
 - `robots.txt` can't be read: skip this check and try again at the next one.
 - A page has no news, or a free article has no text: report an error. The layout has probably changed.
+- One article keeps failing: after 3 checks, skip it if the page is broken. If the website did not answer, try it again every hour while it is on the club page.
+- One article is blocked two times, but the club page works: skip this article.
 
 **Our own parts**
 

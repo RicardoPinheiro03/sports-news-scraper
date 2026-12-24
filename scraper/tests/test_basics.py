@@ -77,6 +77,17 @@ def test_robots_rules() -> None:
     assert not robots.allows("https://a.pt/x.pdf")
 
 
+def test_robots_compares_the_same_form_of_a_path() -> None:
+    robots = Robots("User-agent: *\nDisallow: /4196/\nDisallow: /notícias\n", "x")
+    assert not robots.allows("https://a.pt/%34196/x")
+    assert not robots.allows("https://a.pt/not%c3%adcias")
+
+
+def test_robots_with_many_wildcards_is_fast() -> None:
+    robots = Robots("User-agent: *\nDisallow: /" + "*a" * 30 + "b$\n", "x")
+    assert robots.allows("https://a.pt/" + "a" * 2000)
+
+
 def test_robots_rules_for_our_name_win() -> None:
     text = "User-agent: *\nDisallow:\n\nUser-agent: Sports-News-Scraper\nDisallow: /\n"
     assert not Robots(text, "sports-news-scraper").allows("https://a.pt/")

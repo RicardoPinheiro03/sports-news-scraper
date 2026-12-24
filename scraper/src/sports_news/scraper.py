@@ -6,9 +6,11 @@ from collections.abc import Mapping
 from sports_news.clock import Clock
 from sports_news.errors import (
     BlockedError,
+    LayoutError,
     PublishError,
     RateLimitedError,
     ScraperError,
+    TemporaryError,
 )
 from sports_news.fetcher import Fetcher
 from sports_news.models import LISBON, CheckReport
@@ -22,6 +24,7 @@ BLOCKED_WAIT = 24 * 3600.0
 NIGHT_HOURS = range(0, 7)
 NIGHT_FACTOR = 3
 MAX_ATTEMPTS = 3
+LATER = 3600.0
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +50,8 @@ class Scraper:
         self._seen: dict[str, str] = {}
         """Articles of the last check that are done: address -> title in the list."""
         self._attempts: dict[tuple[str, str], int] = {}
+        self._not_before: dict[tuple[str, str], float] = {}
+        """Articles that often failed: when to try them again."""
         self._validators: Mapping[str, str] = {}
 
     def run_forever(self) -> None:
@@ -66,12 +71,18 @@ class Scraper:
         except BlockedError as error:
             report.error = str(error)
             wait = BLOCKED_WAIT
+        except LayoutError as error:
+            report.error = str(error)
+            self._slow_down()
         except RateLimitedError as error:
             report.error = str(error)
-            self._slowdown = min(self._slowdown * 2, MAX_INTERVAL / MIN_INTERVAL)
+            self._slow_down()
             wait = max(error.retry_after or 0.0, self._next_interval())
         except ScraperError as error:
             report.error = str(error)
+        except Exception as error:
+            # The loop must go on. Show only the type, because the text can come from the page.
+            report.error = f"unexpected {type(error).__name__}"
         report.ended_at = self._clock.now()
         level = logging.ERROR if report.error or report.failed else logging.INFO
         log.log(level, "check finished: %s", report.model_dump_json())
@@ -88,26 +99,42 @@ class Scraper:
         report.found = len(listed)
         self._seen = {url: title for url, title in self._seen.items() if url in listed}
         self._attempts = {key: n for key, n in self._attempts.items() if key[0] in listed}
+        self._not_before = {key: t for key, t in self._not_before.items() if key[0] in listed}
 
         # The newest article is first on the page. Publish the oldest one first.
         for url, title in reversed(listed.items()):
             if self._seen.get(url) == title:
                 continue
+            if self._clock.monotonic() < self._not_before.get((url, title), 0.0):
+                continue
             try:
                 self._collect_article(url)
-            except (BlockedError, RateLimitedError, PublishError):
+            except BlockedError:
+                report.failed += 1
+                # The club page still works. So the second time, this article is the problem.
+                if self._count_failure(url, title) >= 2:
+                    self._seen[url] = title
+                raise
+            except (RateLimitedError, PublishError):
                 report.failed += 1
                 raise
-            except ScraperError as error:
+            except TemporaryError as error:
                 report.failed += 1
-                log.error("article failed: %s", error)
-                if self._give_up(url, title):
+                log.error("article failed, and we try it again later: %s", error)
+                if self._count_failure(url, title) >= MAX_ATTEMPTS:
+                    self._not_before[(url, title)] = self._clock.monotonic() + LATER
+            except Exception as error:
+                report.failed += 1
+                reason = str(error) if isinstance(error, ScraperError) else type(error).__name__
+                log.error("article failed: %s: %s", url, reason)
+                # Do not request a broken article at every check, forever.
+                if self._count_failure(url, title) >= MAX_ATTEMPTS:
                     self._seen[url] = title
             else:
                 report.new += 1
                 self._seen[url] = title
 
-        if all(url in self._seen for url in listed):
+        if all(self._seen.get(url) == title for url, title in listed.items()):
             self._validators = page.validators
 
     def _collect_article(self, url: str) -> None:
@@ -117,11 +144,12 @@ class Scraper:
         article = parse_article(self._source, page, url, self._club, self._clock.now())
         self._publisher.publish(article)
 
-    def _give_up(self, url: str, title: str) -> bool:
-        """Do not request a broken article at every check, forever."""
-        attempts = self._attempts.get((url, title), 0) + 1
-        self._attempts[(url, title)] = attempts
-        return attempts >= MAX_ATTEMPTS
+    def _count_failure(self, url: str, title: str) -> int:
+        self._attempts[(url, title)] = self._attempts.get((url, title), 0) + 1
+        return self._attempts[(url, title)]
+
+    def _slow_down(self) -> None:
+        self._slowdown = min(self._slowdown * 2, MAX_INTERVAL / MIN_INTERVAL)
 
     def _next_interval(self) -> float:
         interval = self._interval * self._slowdown

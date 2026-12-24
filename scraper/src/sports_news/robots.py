@@ -5,8 +5,12 @@ such rules to close query parameters.
 """
 
 import re
+import string
 from dataclasses import dataclass, field
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
+
+_UNRESERVED = string.ascii_letters + string.digits + "-._~"
+_MAX_DELAY = 24 * 3600.0
 
 
 @dataclass
@@ -33,9 +37,33 @@ class Robots:
 
 
 def _matches(rule: str, target: str) -> bool:
-    end = "$" if rule.endswith("$") else ""
-    pattern = ".*".join(re.escape(part) for part in rule.removesuffix("$").split("*"))
-    return re.match(pattern + end, target) is not None
+    """Find the parts between the `*` in order. A regular expression can be extremely slow here."""
+    to_the_end = rule.endswith("$")
+    first, *others = _normal(rule.removesuffix("$")).split("*")
+    target = _normal(target)
+    if not target.startswith(first):
+        return False
+    position = len(first)
+    if not others:
+        return not to_the_end or position == len(target)
+    for part in others[:-1]:
+        found = target.find(part, position)
+        if found < 0:
+            return False
+        position = found + len(part)
+    if to_the_end:
+        return target.endswith(others[-1]) and len(target) - len(others[-1]) >= position
+    return target.find(others[-1], position) >= 0
+
+
+def _normal(path: str) -> str:
+    """Write the same character always in the same way: `%61` is `a`, and `í` is `%C3%AD`."""
+
+    def decode(match: re.Match[str]) -> str:
+        character = chr(int(match[1], 16))
+        return character if character in _UNRESERVED else match[0].upper()
+
+    return re.sub("%([0-9a-fA-F]{2})", decode, quote(path, safe=string.punctuation))
 
 
 def _parse(text: str) -> list[_Group]:
@@ -57,7 +85,7 @@ def _parse(text: str) -> list[_Group]:
                 continue
             if key == "crawl-delay":
                 if re.fullmatch(r"\d+(\.\d+)?", value):
-                    groups[-1].delay = float(value)
+                    groups[-1].delay = min(float(value), _MAX_DELAY)
             else:
                 groups[-1].rules.append((key == "allow", value))
     return groups

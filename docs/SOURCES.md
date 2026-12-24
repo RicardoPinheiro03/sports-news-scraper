@@ -56,6 +56,6 @@ Only the owner can approve a source. **The owner approved A Bola and Record on 2
 - Read `robots.txt` at the start of each run and obey it.
 - One request at a time per site, with at least 5 seconds between requests.
 - At most one light check every 5 minutes per site. A light check reads only the list of latest news. Visit other pages only when that list shows something new.
-- Prefer, in order: official API, RSS, news sitemap, section page.
+- Prefer, in order: official API, RSS, news sitemap, section page. For one club we use its section page, because it is one request and it already contains only the news of that club.
 - Use an honest User-Agent with the project name and a contact URL.
 - Use `ETag` and `Last-Modified` when the site supports them.

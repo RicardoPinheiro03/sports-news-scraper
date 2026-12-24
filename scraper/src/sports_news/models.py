@@ -8,26 +8,30 @@ from zoneinfo import ZoneInfo
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 LISBON = ZoneInfo("Europe/Lisbon")
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]")
 
 
 def _to_utc(value: datetime) -> datetime:
     """A time without an offset is Lisbon time."""
     if value.tzinfo is None:
         value = value.replace(tzinfo=LISBON)
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError:
+        raise ValueError("the time is out of range") from None
 
 
 def remove_control_characters(text: str) -> str:
+    """Also remove halves of a character, because they can't be written as UTF-8."""
     return _CONTROL.sub("", text)
 
 
-def _one_line(text: str) -> str:
+def one_line(text: str) -> str:
     return " ".join(remove_control_characters(text).split())
 
 
 UtcTime = Annotated[datetime, AfterValidator(_to_utc)]
-Line = Annotated[str, AfterValidator(_one_line), Field(min_length=1, max_length=1000)]
+Line = Annotated[str, AfterValidator(one_line), Field(min_length=1, max_length=1000)]
 
 
 class Article(BaseModel):

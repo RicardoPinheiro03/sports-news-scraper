@@ -25,7 +25,7 @@ Depends on: T01
 - Refuses a source that is not `approved`.
 - Tests use a fake transport and a fake clock. No real waiting.
 
-### [ ] T04 Website readers and the club map
+### [x] T04 Website readers and the club map
 Depends on: T02
 
 - Each website has its XPath rules and its Benfica page in the club map.
@@ -38,7 +38,7 @@ Depends on: T03, T04
 - One always-on container per website, with the two heartbeat settings.
 - A link is marked as seen only after RabbitMQ confirms the message.
 - One failed website does not stop the others.
-- Open: the check loop is done. The container, the settings from environment variables and RabbitMQ are not. Articles go to the output as JSON lines until then.
+- Open: the check loop is done. The container, the settings from environment variables and RabbitMQ are not. Articles go to the output as JSON lines until then. RabbitMQ must also keep articles that leave the club page during a long delivery problem.
 
 ### [x] T06 Source approval (owner only)
 Depends on: none

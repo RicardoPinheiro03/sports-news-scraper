@@ -8,7 +8,11 @@ from sports_news.models import Article
 
 class Publisher(Protocol):
     def publish(self, article: Article) -> None:
-        """Deliver one article. Return only when it is safe, or raise PublishError."""
+        """Deliver one article. Return only when it is safe.
+
+        Raise PublishError when no article can be delivered now. The scraper then stops the check
+        and sends this article again later. Any other error means that this article is bad.
+        """
 
 
 class JsonLinesPublisher:

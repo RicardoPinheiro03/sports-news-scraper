@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from sports_news.errors import LayoutError
+from sports_news.errors import BlockedError, LayoutError
 from sports_news.fetcher import Page
 from sports_news.layout import describe_links, describe_text
 from sports_news.models import Article
@@ -18,8 +18,22 @@ def page(name: str, body: bytes, charset: str | None = "utf-8") -> Page:
     return Page(SOURCES[name].clubs["benfica"], body, charset, {})
 
 
+ARTICLES = {
+    "abola": "https://www.abola.pt/noticias/x-1",
+    "record": "https://www.record.pt/futebol/benfica/detalhe/x",
+}
+
+
 def article(name: str, body: bytes, charset: str | None = "utf-8") -> Article:
-    return parse_article(SOURCES[name], page(name, body, charset), "https://x", "benfica", NOW)
+    url = ARTICLES[name]
+    return parse_article(SOURCES[name], Page(url, body, charset, {}), url, "benfica", NOW)
+
+
+def with_data(data: str, text: str = "Texto") -> bytes:
+    script = f'<script type="application/ld+json">{data}</script>'
+    return (
+        f'{script}<main><section id="article_body" class="news-content">{text}</section></main>'
+    ).encode("utf-8", "surrogatepass")
 
 
 @ALL
@@ -66,7 +80,7 @@ def test_premium_article_has_no_text(name: str) -> None:
 
 @ALL
 def test_article_without_optional_fields(name: str) -> None:
-    body = b'<meta property="og:title" content="T"><article>Texto</article>'
+    body = b'<meta property="og:title" content="T">' + with_data('{"@type": "NewsArticle"}')
     result = article(name, body)
     assert (result.section, result.published_at, result.is_premium) == (None, None, None)
     # The page does not say that it is free, so its text is not kept.
@@ -76,14 +90,17 @@ def test_article_without_optional_fields(name: str) -> None:
 @ALL
 def test_article_with_changed_layout(name: str) -> None:
     with pytest.raises(LayoutError, match="no title"):
-        article(name, b"<html><body><article>Texto</article></body></html>")
+        article(name, with_data('{"@type": "NewsArticle"}'))
+    with pytest.raises(LayoutError, match="no article data"):
+        article(name, b'<meta property="og:title" content="T"><article>Texto</article>')
     without_text = fixture(name, "article").replace(b"<section", b"<div")
     with pytest.raises(LayoutError, match="no text"):
         article(name, without_text)
 
 
 def test_accents_in_an_old_encoding() -> None:
-    body = '<meta property="og:title" content="Lesão na Águia">'.encode("iso-8859-1")
+    data = '{"@type": "NewsArticle", "headline": "Lesão na Águia"}'
+    body = with_data(data).decode().encode("iso-8859-1")
     assert article("abola", body, "iso-8859-1").title_raw == "Lesão na Águia"
 
 
@@ -95,3 +112,62 @@ def test_layout_shows_the_structure_but_no_text(name: str) -> None:
     text = "\n".join(describe_text(source, page(name, fixture(name, "article"))))
     assert "found by the rule: " in text
     assert "Benfica" not in links + text and "Luz" not in links + text
+
+
+@pytest.mark.parametrize(
+    ("data", "premium"),
+    [
+        ('{"@type": "NewsArticle", "isAccessibleForFree": true}', False),
+        ('{"@type": "NewsArticle", "isAccessibleForFree": 1}', None),
+        ('{"@type": "NewsArticle", "isAccessibleForFree": ["true"]}', None),
+        (
+            '{"@type": "NewsArticle", "isAccessibleForFree": true,'
+            ' "hasPart": {"isAccessibleForFree": "False"}}',
+            True,
+        ),
+        (
+            '[{"@type": "NewsArticle", "isAccessibleForFree": true},'
+            ' {"@type": "Article", "isAccessibleForFree": false}]',
+            True,
+        ),
+    ],
+)
+def test_text_is_kept_only_when_nothing_says_premium(data: str, premium: bool | None) -> None:
+    result = article("abola", b'<meta property="og:title" content="T">' + with_data(data))
+    assert result.is_premium is premium
+    assert (result.content_raw is not None) == (premium is False)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        f'"headline": "{"Segredo " * 200}"',
+        '"headline": "T", "datePublished": "Segredo"',
+        '"headline": "T", "datePublished": "0001-01-01T00:00:00+01:00"',
+    ],
+)
+def test_errors_show_no_text_of_the_page(extra: str) -> None:
+    with pytest.raises(LayoutError) as caught:
+        article("abola", with_data(f'{{"@type": "NewsArticle", {extra}}}'))
+    assert "Segredo" not in str(caught.value)
+
+
+def test_strange_input_does_not_break_the_parser() -> None:
+    deep = "[" * 100_000
+    body = with_data(deep) + with_data('{"@type": "NewsArticle", "headline": "Golo \\ud83d"}')
+    assert article("abola", body).title_raw == "Golo"
+    link = b'<main><a href="/noticias/a-1">A</a><a href="/noticias/&#1;-2">B</a></main>'
+    club = page("abola", link + b'<a href="https://[bad">C</a>')
+    assert list(parse_club_page(SOURCES["abola"], club).values()) == ["A"]
+    assert list(describe_links(SOURCES["abola"], club))
+
+
+def test_page_with_a_captcha_is_a_block() -> None:
+    with pytest.raises(BlockedError):
+        parse_club_page(SOURCES["abola"], page("abola", b"<p>Solve this CAPTCHA</p>"))
+
+
+def test_layout_stays_on_one_line() -> None:
+    body = b'<main><div id="x\n::error::y"><a href="/noticias/a-1">A</a></div></main>'
+    lines = list(describe_links(SOURCES["abola"], page("abola", body)))
+    assert not any("\n" in line for line in lines)

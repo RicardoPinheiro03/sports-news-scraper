@@ -135,3 +135,52 @@ def test_json_output_keeps_accents(
     output = capsys.readouterr().out
     assert output.count("\n") == 1
     assert "começou" in json.loads(output)["content_raw"]
+
+
+def test_a_short_outage_loses_nothing(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher, clock: FakeClock
+) -> None:
+    good = website.pages[INJURY]
+    website.pages[INJURY] = httpx.Response(503)
+    for _ in range(5):
+        scraper.check()
+    assert website.paths().count(INJURY) == 3 * 4  # After 3 checks, it waits an hour.
+    website.pages[INJURY] = good
+    clock.passed += 3600
+    assert scraper.check()[0].new == 1
+    assert publisher.articles[-1].url.endswith(INJURY)
+
+
+def test_one_blocked_article_does_not_block_the_others_forever(
+    scraper: Scraper, website: FakeWebsite
+) -> None:
+    website.pages[PREMIUM] = httpx.Response(403)
+    assert [scraper.check()[0].new for _ in range(3)] == [0, 0, 2]
+
+
+def test_an_article_that_leads_to_another_page_is_an_error(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher
+) -> None:
+    website.pages[INJURY] = httpx.Response(301, headers={"Location": CLUB})
+    assert scraper.check()[0].failed == 1
+    assert len(publisher.articles) == 2
+
+
+def test_an_unknown_problem_does_not_stop_the_loop(
+    scraper: Scraper,
+    website: FakeWebsite,
+    publisher: ListPublisher,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    publisher.error = RuntimeError("Segredo")
+    report, _ = scraper.check()
+    assert (report.failed, report.error) == (3, None)
+
+    monkeypatch.setattr(scraper, "_collect", lambda _: 1 / 0)
+    report, wait = scraper.check()
+    assert (report.error, wait) == ("unexpected ZeroDivisionError", 300)
+
+
+def test_checks_less_often_when_the_layout_changed(scraper: Scraper, website: FakeWebsite) -> None:
+    website.pages[CLUB] = httpx.Response(200, text="<p>Novo</p>")
+    assert [scraper.check()[1] for _ in range(2)] == [600, 1200]

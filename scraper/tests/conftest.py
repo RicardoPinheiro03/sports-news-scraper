@@ -50,12 +50,15 @@ class FakeWebsite:
         answer = self.pages.get(request.url.path, httpx.Response(404))
         if isinstance(answer, Exception):
             raise answer
-        if isinstance(answer, httpx.Response):
-            # A response can be read only once, so give a new one each time.
-            return httpx.Response(
-                answer.status_code, headers=answer.headers, content=answer.content
-            )
-        return answer(request)
+        response = answer if isinstance(answer, httpx.Response) else answer(request)
+        try:
+            content = response.content
+        except httpx.ResponseNotRead:
+            return response  # The test made its own stream.
+        # A real response comes as a stream, and can be read only once.
+        return httpx.Response(
+            response.status_code, headers=response.headers, stream=httpx.ByteStream(content)
+        )
 
     def paths(self) -> list[str]:
         return [request.url.path for request in self.requests]

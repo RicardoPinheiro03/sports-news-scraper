@@ -6,13 +6,16 @@ Use it to write XPath rules when a website changes. The output is safe for a pub
 import re
 from collections import Counter
 from collections.abc import Iterator
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 from lxml import html
 
+from sports_news.errors import ForbiddenUrlError
 from sports_news.fetcher import Page
+from sports_news.models import one_line
 from sports_news.parser import article_data, read_tree
 from sports_news.sources import Source
+from sports_news.urls import absolute_url
 
 
 def describe_links(source: Source, page: Page) -> Iterator[str]:
@@ -22,7 +25,10 @@ def describe_links(source: Source, page: Page) -> Iterator[str]:
     places: Counter[tuple[str, bool]] = Counter()
     others: Counter[str] = Counter()
     for link in tree.iter("a"):
-        path = urlsplit(urljoin(page.url, link.get("href", ""))).path.rstrip("/")
+        try:
+            path = urlsplit(absolute_url(page.url, link.get("href", ""))).path.rstrip("/")
+        except ForbiddenUrlError:
+            continue
         if re.fullmatch(source.article_path, path):
             places[(_place(link), link in chosen)] += 1
         else:
@@ -35,7 +41,8 @@ def describe_links(source: Source, page: Page) -> Iterator[str]:
 def describe_text(source: Source, page: Page) -> Iterator[str]:
     """Where the text is, and what the rule finds."""
     tree = read_tree(page)
-    yield f"fields: {', '.join(sorted(article_data(tree))) or 'none'}"
+    fields = {name for node in article_data(tree) for name in node}
+    yield one_line(f"fields: {', '.join(sorted(fields)) or 'none'}")
     for element in tree.xpath(source.content):
         yield f"{len(element.text_content().split()):5} words found by the rule: {_place(element)}"
     for element in tree.iter("div", "section", "article", "main"):
@@ -47,7 +54,8 @@ def describe_text(source: Source, page: Page) -> Iterator[str]:
 
 def _place(element: html.HtmlElement) -> str:
     chain = [element, *element.iterancestors()]
-    return " > ".join(_name(e) for e in reversed(chain) if e.tag not in ("html", "body"))
+    # One line, so that a page can't start a new line in a log.
+    return one_line(" > ".join(_name(e) for e in reversed(chain) if e.tag not in ("html", "body")))
 
 
 def _name(element: html.HtmlElement) -> str:

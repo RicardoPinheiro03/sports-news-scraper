@@ -1,3 +1,6 @@
+import gzip
+from collections.abc import Iterator
+
 import httpx
 import pytest
 
@@ -8,6 +11,7 @@ from sports_news.errors import (
     ForbiddenUrlError,
     RateLimitedError,
     SourceNotApprovedError,
+    TemporaryError,
 )
 from sports_news.fetcher import Fetcher
 from sports_news.sources import SOURCES
@@ -81,7 +85,7 @@ def test_tries_again_three_times_and_waits_longer(
     fetcher: Fetcher, website: FakeWebsite, problem: httpx.Response | Exception
 ) -> None:
     website.pages["/a"] = problem
-    with pytest.raises(FetchError):
+    with pytest.raises(TemporaryError):
         fetcher.get(URL)
     assert website.paths().count("/a") == 4
     assert website.times[1:] == [5, 15, 35, 75]
@@ -97,7 +101,13 @@ def test_does_not_insist_when_blocked(fetcher: Fetcher, website: FakeWebsite, st
 
 @pytest.mark.parametrize(
     ("header", "seconds"),
-    [("120", 120), ("Wed, 01 Jul 2026 12:10:00 GMT", 595), ("", None), ("soon", None)],
+    [
+        ("120", 120),
+        ("9" * 400, 7 * 24 * 3600),
+        ("Wed, 01 Jul 2026 12:10:00 GMT", 595),
+        ("", None),
+        ("soon", None),
+    ],
 )
 def test_too_many_requests(
     fetcher: Fetcher, website: FakeWebsite, header: str, seconds: float | None
@@ -135,3 +145,87 @@ def test_pause_is_never_shorter_than_the_rule(website: FakeWebsite, clock: FakeC
     website.pages["/a"] = httpx.Response(200)
     Fetcher(approved("abola"), client, clock, pause=0).get(URL)
     assert website.times == [0, 5]
+
+
+def packed(body: bytes, encoding: str = "gzip") -> httpx.Response:
+    return httpx.Response(
+        200, headers={"Content-Encoding": encoding}, stream=httpx.ByteStream(body)
+    )
+
+
+def test_robots_sees_the_address_that_is_sent(fetcher: Fetcher, website: FakeWebsite) -> None:
+    for path in ("/x/../admin/1", "/%61dmin/1"):
+        with pytest.raises(ForbiddenUrlError):
+            fetcher.get(f"https://www.abola.pt{path}")
+    assert website.paths() == ["/robots.txt"]
+
+
+def test_reads_a_packed_page(fetcher: Fetcher, website: FakeWebsite) -> None:
+    website.pages["/a"] = lambda _: packed(gzip.compress("olá".encode()))
+    page = fetcher.get(URL)
+    assert page is not None and page.body.decode() == "olá"
+    assert website.requests[-1].headers["Accept-Encoding"] == "gzip"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        packed(b"broken"),
+        packed(gzip.compress(gzip.compress(b"x")), "gzip, gzip"),
+        packed(gzip.compress(b"x" * (module.MAX_BYTES + 1))),
+        httpx.Response(302, headers={"Location": "https://[bad"}),
+    ],
+)
+def test_refuses_a_broken_answer(
+    fetcher: Fetcher, website: FakeWebsite, answer: httpx.Response
+) -> None:
+    website.pages["/a"] = lambda _: answer
+    with pytest.raises(FetchError):
+        fetcher.get(URL)
+
+
+def test_an_incomplete_page_is_tried_again(fetcher: Fetcher, website: FakeWebsite) -> None:
+    website.pages["/a"] = lambda _: packed(gzip.compress(b"x" * 1000)[:-12])
+    with pytest.raises(TemporaryError):
+        fetcher.get(URL)
+
+
+def test_a_block_with_a_broken_body_is_still_a_block(
+    fetcher: Fetcher, website: FakeWebsite
+) -> None:
+    class Broken(httpx.SyncByteStream):
+        def __iter__(self) -> Iterator[bytes]:
+            raise httpx.ReadTimeout("slow")
+
+    website.pages["/a"] = lambda _: httpx.Response(403, stream=Broken())
+    with pytest.raises(BlockedError):
+        fetcher.get(URL)
+    assert website.paths().count("/a") == 1
+
+
+def test_a_challenge_page_is_a_block(fetcher: Fetcher, website: FakeWebsite) -> None:
+    website.pages["/a"] = httpx.Response(200, headers={"cf-mitigated": "challenge"})
+    with pytest.raises(BlockedError):
+        fetcher.get(URL)
+
+
+def test_the_pause_starts_when_the_answer_ends(
+    fetcher: Fetcher, website: FakeWebsite, clock: FakeClock
+) -> None:
+    def slow(_: httpx.Request) -> httpx.Response:
+        clock.passed += 6
+        return httpx.Response(200)
+
+    website.pages["/a"] = slow
+    fetcher.get(URL)
+    fetcher.get(URL)
+    assert website.times == [0, 5, 16]
+
+
+@pytest.mark.parametrize("charset", ["utf-8-sig", "nonsense"])
+def test_unknown_encoding(fetcher: Fetcher, website: FakeWebsite, charset: str) -> None:
+    website.pages["/a"] = httpx.Response(
+        200, headers={"Content-Type": f"text/html; charset={charset}"}, content="olá".encode()
+    )
+    page = fetcher.get(URL)
+    assert page is not None and page.charset == "utf-8"

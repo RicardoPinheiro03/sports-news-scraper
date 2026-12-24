@@ -5,16 +5,16 @@ import re
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 from lxml import etree, html
 from pydantic import ValidationError
 
-from sports_news.errors import LayoutError
+from sports_news.errors import BlockedError, ForbiddenUrlError, LayoutError, ScraperError
 from sports_news.fetcher import Page
 from sports_news.models import Article, remove_control_characters
 from sports_news.sources import Source
-from sports_news.urls import clean_url
+from sports_news.urls import absolute_url, clean_url
 
 _ARTICLE_TYPES = {"NewsArticle", "Article", "ReportageNewsArticle", "LiveBlogPosting"}
 _NOT_TEXT = (
@@ -28,31 +28,47 @@ def parse_club_page(source: Source, page: Page) -> dict[str, str]:
     articles: dict[str, str] = {}
     for link in _xpath(read_tree(page), source.article_links):
         try:
-            url = clean_url(urljoin(page.url, link.get("href", "")))
-            parts = urlsplit(url)
-        except ValueError:
+            url = clean_url(absolute_url(page.url, link.get("href", "")))
+        except ForbiddenUrlError:
             continue
-        if parts.scheme != "https" or parts.netloc not in source.hosts:
-            continue
-        if not re.fullmatch(source.article_path, parts.path.rstrip("/")):
+        if not is_article(source, url):
             continue
         # A picture and a title often link to the same article. Keep the first real text.
         title = " ".join(link.text_content().split())
         articles[url] = articles.get(url) or title
     if not articles:
-        raise LayoutError(f"no articles on {page.url}")
+        raise _unexpected(page, f"no articles on {page.url}")
     return articles
+
+
+def is_article(source: Source, url: str) -> bool:
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.netloc not in source.hosts:
+        return False
+    return re.fullmatch(source.article_path, parts.path.rstrip("/")) is not None
+
+
+def _unexpected(page: Page, problem: str) -> ScraperError:
+    """A page without news is a new layout, or a CAPTCHA that came with the status 200."""
+    if b"captcha" in page.body.lower():
+        return BlockedError(f"{problem}, and the page has a CAPTCHA")
+    return LayoutError(problem)
 
 
 def parse_article(source: Source, page: Page, url: str, club: str, seen_at: datetime) -> Article:
     """Read one article page. Only an article that says it is free keeps its text."""
+    if not is_article(source, page.url):
+        raise LayoutError(f"{url} leads to a page that is not an article")
     tree = read_tree(page)
-    data = article_data(tree)
+    nodes = article_data(tree)
+    if not nodes:
+        raise _unexpected(page, f"no article data on {url}")
+    data = nodes[0]
     title = _text(data.get("headline")) or _meta(tree, "og:title")
     if not title:
         raise LayoutError(f"no title on {url}")
 
-    premium = _is_premium(data.get("isAccessibleForFree"))
+    premium = _is_premium(nodes)
     content = None
     if premium is False:
         content = _content(tree, source.content)
@@ -75,7 +91,9 @@ def parse_article(source: Source, page: Page, url: str, club: str, seen_at: date
             content_raw=content,
         )
     except ValidationError as error:
-        raise LayoutError(f"unexpected data on {url}: {error}") from error
+        # The error itself holds text of the page, and logs can be public.
+        fields = {str(e["loc"][0]) for e in error.errors(include_input=False) if e["loc"]}
+        raise LayoutError(f"unexpected data on {url}: {', '.join(sorted(fields))}") from None
 
 
 def read_tree(page: Page) -> html.HtmlElement:
@@ -91,19 +109,20 @@ def _xpath(tree: html.HtmlElement, path: str) -> list[Any]:
     return result if isinstance(result, list) else []
 
 
-def article_data(tree: html.HtmlElement) -> dict[str, Any]:
+def article_data(tree: html.HtmlElement) -> list[dict[str, Any]]:
     """The schema.org description of the article, which news websites write for search engines."""
+    nodes: list[dict[str, Any]] = []
     for text in _xpath(tree, "//script[@type='application/ld+json']/text()"):
         try:
-            data = json.loads(text, strict=False)
-        except ValueError:
+            items = list(_items(json.loads(text, strict=False)))
+        except (ValueError, RecursionError):
             continue
-        for item in _items(data):
+        for item in items:
             kind = item.get("@type")
             kinds = kind if isinstance(kind, list) else [kind]
             if any(isinstance(k, str) and k in _ARTICLE_TYPES for k in kinds):
-                return item
-    return {}
+                nodes.append(item)
+    return nodes
 
 
 def _items(data: object) -> Iterator[dict[str, Any]]:
@@ -115,7 +134,15 @@ def _items(data: object) -> Iterator[dict[str, Any]]:
         yield from _items(data.get("@graph"))
 
 
-def _is_premium(is_free: object) -> bool | None:
+def _is_premium(nodes: list[dict[str, Any]]) -> bool | None:
+    """Free only when the article says so, and nothing else on the page says the opposite."""
+    parts = [part for node in nodes for part in (node, *_items(node.get("hasPart")))]
+    if any(_is_closed(part.get("isAccessibleForFree")) for part in parts):
+        return True
+    return _is_closed(nodes[0].get("isAccessibleForFree"))
+
+
+def _is_closed(is_free: object) -> bool | None:
     if isinstance(is_free, str):
         is_free = {"true": True, "false": False}.get(is_free.strip().lower())
     return not is_free if isinstance(is_free, bool) else None
@@ -136,8 +163,8 @@ def _time(value: str | None) -> datetime | None:
         return None
     try:
         return datetime.fromisoformat(value)
-    except ValueError as error:
-        raise LayoutError(f"unknown time format: {value!r}") from error
+    except ValueError:
+        raise LayoutError("unknown time format") from None
 
 
 def _content(tree: html.HtmlElement, path: str) -> str | None:

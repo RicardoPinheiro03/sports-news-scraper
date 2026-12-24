@@ -1,6 +1,6 @@
 # SECURITY.md
 
-Status: proposed. No code exists yet.
+Status: proposed. Only the scraper has code.
 
 ## Report a problem
 

@@ -1,14 +1,29 @@
 """Clean addresses, so that the same article always has the same address."""
 
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+
+import httpx
+
+from sports_news.errors import ForbiddenUrlError
 
 # Record adds `ref`, with the place on the page where the link was.
 _TRACKING = {"fbclid", "gclid", "ref"}
 
 
+def absolute_url(base: str, link: str) -> str:
+    """The address as it will be sent: complete, and without parts such as `/../`.
+
+    Check only this form. If not, a check and the request can see two different addresses.
+    """
+    try:
+        return str(httpx.URL(urljoin(base, link.strip())))
+    except (ValueError, httpx.InvalidURL):
+        raise ForbiddenUrlError(f"unreadable link on {base}") from None
+
+
 def clean_url(url: str) -> str:
     """Lowercase the host and remove the fragment and the tracking parameters."""
-    parts = urlsplit(url.strip())
+    parts = urlsplit(absolute_url("", url))
     query = [
         (key, value)
         for key, value in parse_qsl(parts.query, keep_blank_values=True)

@@ -17,6 +17,10 @@ class FetchError(ScraperError):
     """A page could not be read."""
 
 
+class TemporaryError(FetchError):
+    """The website did not answer well after all tries. It can work again later."""
+
+
 class ForbiddenUrlError(FetchError):
     """The address is outside the approved hosts, not HTTPS, or closed by robots.txt."""
 
