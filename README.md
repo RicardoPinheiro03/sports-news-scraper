@@ -2,7 +2,7 @@
 
 Collects news from Portuguese sports newspapers and shows it in one app. It is a personal project, for learning and for daily use.
 
-**Status:** in development. The first feature is the scraper for Benfica news. There is nothing to install from `main` yet.
+**Status:** in development. The first part, the [scraper](scraper/README.md), reads the news of the 18 Primeira Liga clubs from A Bola and Record.
 
 ## How it works
 
