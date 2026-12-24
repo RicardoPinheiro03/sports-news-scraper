@@ -12,7 +12,7 @@ SCRIPT = Path(__file__).resolve().parent / "check_components.py"
 
 class FindProblemsTest(unittest.TestCase):
     def test_allows_one_component_with_shared_files(self) -> None:
-        files = ["scraper/a.py", "contracts/a.json", "docs/a.md", "ROADMAP.md"]
+        files = ["scraper/a.py", "contracts/a.json", "docs/a.md", "features/a.md", "ROADMAP.md"]
         self.assertEqual(find_problems(files), [])
 
     def test_allows_a_workflow_for_the_component(self) -> None:
