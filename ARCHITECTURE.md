@@ -263,6 +263,7 @@ Refined version, proposed by Claude and still under discussion:
                 v
      +----------------------+
      | PWA backend          |
+     | (Spring Boot)        |
      | read only, private   |
      +----------------------+
          |              |
@@ -280,7 +281,9 @@ Refined version, proposed by Claude and still under discussion:
 ```
 
 - The frontend talks only to the backend, never to Redis, PostgreSQL or the article storage.
+- The backend uses Spring Boot.
 - The backend only reads. It never changes the news.
+- The middleware owns the database tables and the format of the data in Redis. Go and Spring Boot share no code, so this format is written down once and tested on both sides.
 
 ## From the first draft, to review
 
