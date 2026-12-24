@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { createDemoNewsApi } from './api/demo';
+import type { SessionApi } from './api/session';
 import {
   NewsApiError,
   SignInRequiredError,
@@ -20,9 +21,11 @@ function page(articles: Article[], nextCursor: string | null = null): ArticlePag
   return { articles, nextCursor };
 }
 
+const signedOut = { session: null, openPage: () => undefined };
+
 function show(listArticles: NewsApi['listArticles'], signInUrl: string | null = '/sign-in') {
   const api = { listArticles, getArticle: fakeGet() };
-  render(<App api={api} clock={clock} signInUrl={signInUrl} demo={false} />);
+  render(<App {...signedOut} api={api} clock={clock} signInUrl={signInUrl} demo={false} />);
 }
 
 const fakeGet = () => vi.fn<NewsApi['getArticle']>();
@@ -192,6 +195,70 @@ describe('login button', () => {
   });
 });
 
+describe('account', () => {
+  function showAccount(session: SessionApi | null) {
+    const api = {
+      listArticles: fakeList().mockResolvedValue(page([article()])),
+      getArticle: fakeGet(),
+    };
+    const openPage = vi.fn<(address: string) => void>();
+    render(
+      <App
+        api={api}
+        clock={clock}
+        signInUrl="/sign-in"
+        session={session}
+        openPage={openPage}
+        demo={false}
+      />,
+    );
+    return openPage;
+  }
+
+  // The feed has a status area too.
+  const headerStatus = () => within(screen.getByRole('banner')).getByRole('status');
+
+  it('says that the sign-in failed, and cleans the address', async () => {
+    const state = { from: 'x' };
+    window.history.replaceState(state, '', '/?signin=failed&clube=porto#topo');
+    const entries = window.history.length;
+    showAccount(null);
+    expect(headerStatus()).toHaveTextContent('Não foi possível entrar. Tenta de novo.');
+    expect(window.location.search).toBe('?clube=porto');
+    expect(window.location.hash).toBe('#topo');
+    expect(window.history.state).toEqual(state);
+    expect(window.history.length).toBe(entries);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('FC Porto');
+    await screen.findByRole('article');
+    expect(headerStatus()).toHaveTextContent('Não foi possível entrar.');
+  });
+
+  it.each(['/?clube=porto', '/?signin=ok&clube=porto'])(
+    'shows no message and keeps the address %s',
+    async (address) => {
+      window.history.replaceState(null, '', address);
+      showAccount(null);
+      expect(headerStatus()).toBeEmptyDOMElement();
+      expect(window.location.pathname + window.location.search).toBe(address);
+      await screen.findByRole('article');
+    },
+  );
+
+  it('shows a failed sign-out in the header, and removes the message on the next try', async () => {
+    const signOut = vi
+      .fn<SessionApi['signOut']>()
+      .mockRejectedValueOnce(new NewsApiError('broken'))
+      .mockResolvedValueOnce('https://id.example/out');
+    const openPage = showAccount({ getMe: async () => ({ name: 'Ana' }), signOut });
+    const button = await screen.findByRole('button', { name: 'Sair' });
+    await userEvent.click(button);
+    expect(headerStatus()).toHaveTextContent('Não foi possível sair. Tenta de novo.');
+    await userEvent.click(button);
+    expect(headerStatus()).toBeEmptyDOMElement();
+    expect(openPage).toHaveBeenCalledExactlyOnceWith('https://id.example/out');
+  });
+});
+
 describe('article address', () => {
   const full: FullArticle = {
     ...article({ id: 7, title: 'Uma notícia livre', clubs: ['porto'] }),
@@ -200,7 +267,15 @@ describe('article address', () => {
 
   function showWith(getArticle = fakeGet().mockResolvedValue(full)) {
     const listArticles = fakeList().mockResolvedValue(page([full]));
-    render(<App api={{ listArticles, getArticle }} clock={clock} signInUrl={null} demo={false} />);
+    render(
+      <App
+        {...signedOut}
+        api={{ listArticles, getArticle }}
+        clock={clock}
+        signInUrl={null}
+        demo={false}
+      />,
+    );
     return getArticle;
   }
 

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
+import type { SessionApi } from './api/session';
 import type { Filter, NewsApi } from './api/types';
 import { APP_NAME } from './appName';
+import { Account } from './components/Account';
 import { ArticlePage } from './components/ArticlePage';
 import { Feed } from './components/Feed';
-import { LoginButton } from './components/LoginButton';
 import { Menu } from './components/Menu';
 import { filterFromSearch, filterName, filterToHref } from './filters';
 import { articleHref, OpenArticleContext } from './navigation';
@@ -12,6 +13,10 @@ interface Props {
   api: NewsApi;
   clock: () => Date;
   signInUrl: string | null;
+  /** Null when there is no backend. */
+  session: SessionApi | null;
+  /** Leaves the app for another address. */
+  openPage: (address: string) => void;
   /** True when the news is made up. */
   demo: boolean;
 }
@@ -34,11 +39,25 @@ function viewFromAddress(): View {
   };
 }
 
-export function App({ api, clock, signInUrl, demo }: Props) {
+/** After a sign-in that did not work, the backend opens `/?signin=failed`. */
+const signInFailed = () =>
+  new URLSearchParams(window.location.search).get('signin') === 'failed'
+    ? 'Não foi possível entrar. Tenta de novo.'
+    : null;
+
+export function App({ api, clock, signInUrl, session, openPage, demo }: Props) {
   const [view, setView] = useState(viewFromAddress);
-  const [loginNotice, setLoginNotice] = useState(false);
+  const [notice, setNotice] = useState(signInFailed);
   const { filter } = view;
   const title = filterName(filter);
+
+  useEffect(() => {
+    // A reload must not show the old message again.
+    if (signInFailed() === null) return;
+    const address = new URL(window.location.href);
+    address.searchParams.delete('signin');
+    window.history.replaceState(window.history.state, '', address);
+  }, []);
 
   useEffect(() => {
     const followAddress = () => setView(viewFromAddress());
@@ -73,13 +92,14 @@ export function App({ api, clock, signInUrl, demo }: Props) {
       <header>
         <div className="bar">
           <p className="brand">{APP_NAME}</p>
-          <LoginButton signInUrl={signInUrl} onUnavailable={() => setLoginNotice(true)} />
+          <Account
+            signInUrl={signInUrl}
+            session={session}
+            openPage={openPage}
+            onNotice={setNotice}
+          />
         </div>
-        <div role="status">
-          {loginNotice && (
-            <p className="notice">Ainda não é possível entrar. As contas chegam com o servidor.</p>
-          )}
-        </div>
+        <div role="status">{notice !== null && <p className="notice">{notice}</p>}</div>
       </header>
       {demo && (
         <aside className="notice">Versão de demonstração: as notícias são inventadas.</aside>
