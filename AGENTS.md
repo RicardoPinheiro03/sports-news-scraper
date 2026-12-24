@@ -130,6 +130,16 @@ uv run sports-news --help
 - Store all times in UTC. Parse source times as `Europe/Lisbon` when they have no offset.
 - Code, comments and commits in English. Keep Portuguese article titles unchanged.
 
+## Commit and pull request titles
+
+Write every commit message and every pull request title as a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<scope>): <description>`.
+
+- **Type**: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci` or `chore`.
+- **Scope**: the component, for example `scraper`. Leave it out when the change is not about one component.
+- **Description**: short, in English, starts with a verb, no full stop. For example `feat(scraper): read the Benfica news of Record`.
+- For a breaking change, add `!` before the colon and explain it in a `BREAKING CHANGE:` footer.
+- The merge commit that GitHub writes is the only exception.
+
 ## Test rules
 
 - Tests never use the network. Use saved or synthetic fixtures in `tests/fixtures/<source>/`.
