@@ -191,13 +191,17 @@ class Scraper:
         clubs = [item for item in self._clubs.items() if not self._is_skipped(*item, report)]
         first_error = report.error
         problems: list[ScraperError] = []
+        broken: list[_ListPage] = []
         for club, page in clubs:
             if not page.due:
                 continue
             try:
                 self._refresh(page, club)
             except ScraperError as error:
-                self._mark_failure(page.url, "", error)
+                if _is_page_problem(error):
+                    broken.append(page)
+                else:
+                    self._mark_failure(page.url, "", error)
                 if self._must_stop(error):
                     self._is_skipped(club, page, report)
                     raise
@@ -208,8 +212,11 @@ class Scraper:
                 self._temporary_in_a_row = 0
                 self._memory.mark_good(page.url, "")
         if problems and len(problems) == len(clubs):
+            # The whole website has a problem. It can end soon, so no page has to wait for a day.
             report.error = first_error  # The error below says the same.
             raise problems[0]
+        for page in broken:
+            self._memory.mark_failed(page.url, "", Failure.BROKEN)
 
     def _is_skipped(self, club: str, page: _ListPage, report: CheckReport) -> bool:
         """A club page that failed too often must wait. The report says so."""

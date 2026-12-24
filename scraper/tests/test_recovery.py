@@ -177,6 +177,18 @@ def test_a_broken_club_page_is_tried_three_times_a_day(
     assert reports[-1].error is not None and "braga: skipped" in reports[-1].error
 
 
+@pytest.mark.parametrize("answer", [httpx.Response(404), BROKEN])
+def test_a_problem_on_the_whole_website_does_not_skip_its_clubs(
+    scraper: Scraper, website: FakeWebsite, answer: httpx.Response
+) -> None:
+    good = dict(website.pages)
+    website.pages |= {page: answer for page in (LATEST, BENFICA, BRAGA, PORTO)}
+    for _ in range(6):
+        assert scraper.check()[0].new == 0
+    website.pages |= good
+    assert scraper.check()[0].new == 3
+
+
 def test_counting_the_pages_stops_when_the_website_is_down(
     scraper: Scraper, website: FakeWebsite
 ) -> None:

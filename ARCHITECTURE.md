@@ -402,7 +402,7 @@ The main idea: one broken part must not lose news or stop the other parts.
 - `robots.txt` can't be read: skip this check and try again at the next one.
 - A page has no news, or a free article has no text: report an error. The layout has probably changed.
 - Two pages in a row do not answer: stop this check, and check less often.
-- One page keeps failing: after 3 tries, wait 24 hours before the next one. After 3 tries without an answer, wait 1 hour. The other pages continue.
+- One page keeps failing: after 3 tries, wait 24 hours before the next one. After 3 tries without an answer, wait 1 hour. The other pages continue. If all club pages fail together, only check less often.
 - One page is blocked two times, but the others work: continue with the others, and try this one again after 7 days.
 
 **Our own parts**

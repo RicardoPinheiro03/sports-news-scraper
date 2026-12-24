@@ -1,6 +1,7 @@
 """Reads club pages and article pages with XPath."""
 
 import json
+import logging
 import re
 from collections.abc import Iterable, Iterator
 from datetime import datetime
@@ -15,6 +16,8 @@ from sports_news.fetcher import Page
 from sports_news.models import Article, remove_control_characters
 from sports_news.sources import Source
 from sports_news.urls import absolute_url, clean_url
+
+log = logging.getLogger(__name__)
 
 MAX_CAPTCHA_WORDS = 150
 _ARTICLE_TYPES = {"NewsArticle", "Article", "ReportageNewsArticle", "LiveBlogPosting"}
@@ -151,10 +154,13 @@ def page_data(tree: html.HtmlElement) -> list[dict[str, Any]]:
     """The schema.org descriptions that news websites write for search engines."""
     nodes: list[dict[str, Any]] = []
     for text in _xpath(tree, "//script[@type='application/ld+json']/text()"):
+        if not text.strip():
+            continue
         try:
             nodes.extend(_items(json.loads(text, strict=False)))
         except (ValueError, RecursionError):
             # We can't see if this part says "not free". So say that we don't know.
+            log.warning("a part of the article data is unreadable, so no text is kept")
             nodes.append({"isAccessibleForFree": None})
     return nodes
 

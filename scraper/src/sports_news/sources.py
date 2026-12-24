@@ -51,7 +51,7 @@ SOURCES: Mapping[str, Source] = {
             article_links="//article[contains(@class, 'destaques')]"
             "[not(ancestor::section[contains(@class, 'noticias_clube')])]//h2/a[@href]",
             # A live page ("em direto") is not an article: it has no article data.
-            article_path=r"/.+/detalhe/(?!.*-em-direto$)[^/]+",
+            article_path=r"/.+/detalhe/(?!\d{8}-.*-em-direto$)[^/]+",
             content="//main//section[contains(@class, 'news-content')]",
         ),
     )

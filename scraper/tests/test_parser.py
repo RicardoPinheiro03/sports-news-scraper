@@ -323,6 +323,12 @@ def test_an_unreadable_part_of_the_data_means_no_text() -> None:
     assert (result.is_premium, result.content_raw) == (None, None)
 
 
+def test_an_empty_part_of_the_data_does_not_matter() -> None:
+    free = '{"@type": "NewsArticle", "headline": "A", "isAccessibleForFree": true}'
+    empty = b'<script type="application/ld+json"> </script>'
+    assert article("abola", with_data(free) + empty).content_raw is not None
+
+
 def test_layout_counts_links_with_a_time() -> None:
     body = '<main><a href="/noticias/a-1">Golo há 5 min</a></main>'.encode()
     assert "   1 used links with a time in their text" in describe_links(
