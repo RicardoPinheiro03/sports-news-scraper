@@ -189,6 +189,53 @@ def test_a_problem_on_the_whole_website_does_not_skip_its_clubs(
     assert scraper.check()[0].new == 3
 
 
+@pytest.mark.parametrize("answer", [httpx.Response(404), BROKEN])
+def test_clubs_do_not_wait_a_day_when_most_of_them_fail(
+    scraper: Scraper, website: FakeWebsite, answer: httpx.Response
+) -> None:
+    good = dict(website.pages)
+    website.pages |= {BENFICA: answer, PORTO: answer}  # Braga still works.
+    waits = [scraper.check()[1] for _ in range(6)]
+    assert waits == [600, 1200, 2400, 3600, 3600, 3600]
+    website.pages |= good
+    report, _ = scraper.check()
+    assert (report.new, report.error) == (2, None)
+
+
+def test_clubs_do_not_wait_a_day_when_the_problem_starts_during_a_check(
+    scraper: Scraper,
+    website: FakeWebsite,
+    clubs: dict[str, str],
+) -> None:
+    clubs |= {name: f"{SITE}/futebol/{name}-1" for name in ("nacional", "rio-ave")}
+    website.pages |= {f"/futebol/{name}-1": links("b-1") for name in ("nacional", "rio-ave")}
+    good = dict(website.pages)
+    scraper.check()
+
+    def last_good_page(_: httpx.Request) -> httpx.Response:
+        website.pages |= {"/futebol/nacional-1": BROKEN, "/futebol/rio-ave-1": BROKEN}
+        return links("p-1")
+
+    # In the second reading, three clubs still work. Then only the other two are left to read.
+    website.pages[PORTO] = last_good_page
+    for _ in range(6):
+        scraper.check()
+    website.pages |= good
+    report, _ = scraper.check()
+    assert report.error is None
+
+
+def test_a_broken_club_counts_when_another_one_stops_the_check(
+    scraper: Scraper, website: FakeWebsite, clubs: dict[str, str]
+) -> None:
+    website.pages |= {BRAGA: httpx.Response(404), PORTO: httpx.Response(429)}
+    for _ in range(12):
+        # Benfica gets news each time, so one club page always works.
+        website.pages |= {LATEST: links(f"b-{len(website.requests)}")}
+        scraper.check()
+    assert website.paths().count(BRAGA) == 3
+
+
 def test_counting_the_pages_stops_when_the_website_is_down(
     scraper: Scraper, website: FakeWebsite
 ) -> None:

@@ -144,12 +144,12 @@ class Scraper:
         self._load_clubs(report)
         self._fetcher.forget_robots()
         latest_is_good = self._look_for_news(report)
-        self._read_club_pages(report)
+        clubs_are_good = self._read_club_pages(report)
         articles = self._join()
         report.found = len(articles)
         listed = [(url, title) for url, item in articles.items() for title in item.titles]
         self._memory.update_listed([*listed, *((page.url, "") for page in self._clubs.values())])
-        return self._collect_articles(articles, report) and latest_is_good
+        return self._collect_articles(articles, report) and latest_is_good and clubs_are_good
 
     def _load_clubs(self, report: CheckReport) -> None:
         """Use the newest club map. A mistake in the file does not stop a running scraper."""
@@ -187,11 +187,13 @@ class Scraper:
                 page.due = 2
         return True
 
-    def _read_club_pages(self, report: CheckReport) -> None:
+    def _read_club_pages(self, report: CheckReport) -> bool:
+        """The result is False when so many pages fail that the whole website has a problem."""
         clubs = [item for item in self._clubs.items() if not self._is_skipped(*item, report)]
         first_error = report.error
         problems: list[ScraperError] = []
         broken: list[_ListPage] = []
+        good = 0
         for club, page in clubs:
             if not page.due:
                 continue
@@ -203,20 +205,32 @@ class Scraper:
                 else:
                     self._mark_failure(page.url, "", error)
                 if self._must_stop(error):
+                    self._mark_broken(broken, good, len(clubs))
                     self._is_skipped(club, page, report)
                     raise
                 # One wrong address must not stop the other clubs.
                 problems.append(error)
                 _add_error(report, f"{club}: {error}")
             else:
+                good += 1
                 self._temporary_in_a_row = 0
                 self._memory.mark_good(page.url, "")
         if problems and len(problems) == len(clubs):
-            # The whole website has a problem. It can end soon, so no page has to wait for a day.
             report.error = first_error  # The error below says the same.
             raise problems[0]
+        return self._mark_broken(broken, good, len(clubs))
+
+    def _mark_broken(self, broken: list[_ListPage], good: int, clubs: int) -> bool:
+        """Count a failure for each page, but only if the pages are the problem.
+
+        A problem of the whole website can end soon, so no club has to wait a day for it. The
+        result is then False. We see it when most clubs fail, or several fail and none works.
+        """
+        if len(broken) * 2 > clubs or (len(broken) > 1 and not good):
+            return False
         for page in broken:
             self._memory.mark_failed(page.url, "", Failure.BROKEN)
+        return True
 
     def _is_skipped(self, club: str, page: _ListPage, report: CheckReport) -> bool:
         """A club page that failed too often must wait. The report says so."""
