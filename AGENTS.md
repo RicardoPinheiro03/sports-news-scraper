@@ -40,6 +40,7 @@ Use this for a feature from `ROADMAP.md`. A small edit does not need a team. The
 - Agents send messages only to agents of the same component. Anything else goes through an orchestrator.
 - Only the build orchestrator changes `contracts/`, because components share it.
 - The **review orchestrator** sends each change to the reviewer of that component. Reviewers read only that component and `contracts/`, and never edit files.
+- The **merger** merges a pull request after the review. It never builds or reviews, and no other agent merges.
 - Two hooks in `.claude/hooks/` block wrong edits and wrong messages. They work only when Claude Code loads the settings of this repo, and they do not see file changes made with Bash. So the build orchestrator always checks the changed files with `git status` too.
 
 ### Where an orchestrator runs
@@ -83,8 +84,8 @@ The session that the owner talks to is the main session. It runs these steps in 
 2. Verify: the reviewer runs the app and proves that the feature works. It uses fake data, not the live websites.
 3. Code-review: the reviewer reads the changes and looks for bugs and security problems.
 4. Problems go back to a builder. The same reviewer checks the fixes, or a new one that gets the earlier problems if the first cannot continue. After 3 rounds without success, ask the owner.
-5. Write the review result in the pull request description, and fill in the review columns in `docs/agent-log.md`.
-6. Merge, as described in "Who reviews and merges".
+5. Write the review result and the reviewed commit in the pull request description, and fill in the review columns in `docs/agent-log.md`.
+6. The merger merges, as described in "Who reviews and merges".
 
 ### Who reviews and merges
 
@@ -96,13 +97,15 @@ The owner reviews only the control plane. These are the files that set the rules
 - Security: `SECURITY.md`.
 - Approved websites: `docs/SOURCES.md`, and any code that marks a source as approved.
 
-A pull request that changes one of these waits for the owner's review, and only the owner merges it. This is also true when the rest of it is a feature.
+A pull request that changes one of these waits for the owner. The owner merges it, or tells Claude in clear words to merge it. This is also true when the rest of it is a feature.
 
-Any other feature pull request can be merged by the main session, without the owner, when all of this is true:
+The merger can merge any other feature pull request without the owner, when all of this is true:
 
 - The reviewer reports "pass" for verify and for code-review on the newest commit.
 - All checks on GitHub pass, and there is no conflict.
 - Nothing in it is on the list "Ask the owner before these", such as a new runtime dependency.
+
+The branch is deleted after the merge. GitHub does this when the repo setting "Automatically delete head branches" is on.
 
 ## Commands
 
