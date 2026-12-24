@@ -136,9 +136,22 @@ uv run pytest
 uv run sports-news --help
 ```
 
+These are for the frontend. Run them in the `frontend/` folder.
+
+```bash
+npm ci
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npx playwright install chromium
+npm run e2e -- --trace off
+```
+
 ## Code rules
 
 - Scraper: Python 3.13 or newer, type hints on all functions, PEP 8 enforced by Ruff.
+- Frontend: TypeScript in strict mode, checked by ESLint and formatted by Prettier. The only runtime dependencies are `react` and `react-dom`, unless the owner approves another one.
 - The other apps use the languages in `ARCHITECTURE.md`. Each one adds its own rules here when its first task starts.
 - Pass dependencies as arguments (HTTP client, clock, repository). No global state.
 - Use Pydantic for data that enters the scraper.
