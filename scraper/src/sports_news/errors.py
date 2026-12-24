@@ -29,6 +29,10 @@ class TemporaryError(FetchError):
     """The website did not answer well after all tries. It can work again later."""
 
 
+class RobotsError(FetchError):
+    """robots.txt could not be read, so we don't know what the website allows. Try again later."""
+
+
 class ForbiddenUrlError(FetchError):
     """The address is outside the approved hosts, not HTTPS, or closed by robots.txt."""
 

@@ -79,6 +79,9 @@ def test_club_pages_are_read_only_when_there_is_news(
 ) -> None:
     scraper.check()
     website.requests.clear()
+    scraper.check()  # Once more, because a club page can be slower than the latest news.
+    assert website.paths() == ["/robots.txt", LATEST, *PAGES.values()]
+    website.requests.clear()
     scraper.check()
     assert website.paths() == ["/robots.txt", LATEST]
 
@@ -117,6 +120,7 @@ def test_one_wrong_club_page_does_not_stop_the_others(
     assert report.new == 4
     assert report.error is not None and report.error.startswith("braga: ")
     assert wait == 300
+    scraper.check()
 
     # Only this page is tried again.
     website.pages[PAGES["braga"]] = links("g-1")
@@ -148,6 +152,7 @@ def test_a_new_club_is_read_at_the_next_check(
 ) -> None:
     del clubs["porto"]
     assert scraper.check()[0].new == 4
+    scraper.check()
     clubs["porto"] = CLUBS["porto"]
     website.requests.clear()
     # The derby is sent again, now with two tags.

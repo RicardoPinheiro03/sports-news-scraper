@@ -1,0 +1,376 @@
+"""No news is lost, and the website is not overloaded, when something goes wrong."""
+
+from collections import Counter
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+
+from sports_news.errors import ClubMapError, RobotsError
+from sports_news.fetcher import Fetcher, Page
+from sports_news.scraper import Scraper
+from tests.conftest import FakeClock, FakeWebsite, ListPublisher, approved, fixture
+
+LATEST = "/ultimas-noticias"
+SITE = "https://www.abola.pt"
+BENFICA, BRAGA, PORTO = (f"/futebol/{name}-1" for name in ("benfica", "braga", "porto"))
+HOUR, DAY = 3600.0, 24 * 3600.0
+BROKEN = httpx.Response(200, html="<p>Novo</p>")
+
+
+def links(*names: str, title: str = "Notícia") -> httpx.Response:
+    items = "".join(f'<h2><a href="/noticias/{name}">{title} {name}</a></h2>' for name in names)
+    return httpx.Response(200, html=f"<main>{items}</main>")
+
+
+@pytest.fixture
+def clubs() -> dict[str, str]:
+    return {"benfica": SITE + BENFICA, "braga": SITE + BRAGA, "porto": SITE + PORTO}
+
+
+@pytest.fixture
+def publisher() -> ListPublisher:
+    return ListPublisher()
+
+
+@pytest.fixture
+def scraper(
+    website: FakeWebsite,
+    fetcher: Fetcher,
+    publisher: ListPublisher,
+    clock: FakeClock,
+    clubs: dict[str, str],
+) -> Scraper:
+    article = httpx.Response(200, content=fixture("abola", "article"))
+    website.pages |= {
+        LATEST: links("b-1"),
+        BENFICA: links("b-1"),
+        BRAGA: links("g-1"),
+        PORTO: links("p-1"),
+        **{f"/noticias/{name}": article for name in ("b-1", "b-2", "b-3", "g-1", "p-1", "p-2")},
+    }
+    return Scraper(approved("abola"), lambda: clubs, fetcher, publisher, clock)
+
+
+def sent(publisher: ListPublisher) -> list[tuple[str, tuple[str, ...]]]:
+    return [(a.url.rpartition("/")[2], a.tags) for a in publisher.articles]
+
+
+# An outage
+
+
+def test_an_outage_stops_the_check_and_loses_nothing(
+    scraper: Scraper, website: FakeWebsite
+) -> None:
+    good = dict(website.pages)
+    names = [f"b-{number}" for number in range(1, 100)]
+    website.pages[BENFICA] = links(*names)
+    website.pages |= {f"/noticias/{name}": httpx.Response(503) for name in names}
+    website.pages |= {"/noticias/g-1": httpx.Response(503)}
+    report, wait = scraper.check()
+    assert (report.new, report.failed, wait) == (0, 2, 600)
+    assert report.error is not None and "503" in report.error
+    assert len(website.requests) == 5 + 2 * 4
+
+    website.pages |= {f"/noticias/{name}": good["/noticias/b-1"] for name in (*names, "g-1")}
+    assert scraper.check()[0].new == 101
+
+
+def test_club_pages_and_articles_count_together(scraper: Scraper, website: FakeWebsite) -> None:
+    website.pages |= {PORTO: httpx.Response(503), "/noticias/b-1": httpx.Response(503)}
+    report, wait = scraper.check()
+    assert (report.new, report.failed, wait) == (0, 1, 600)
+    assert "/noticias/g-1" not in website.paths()
+
+
+def test_a_good_answer_between_two_problems_does_not_stop_the_check(
+    scraper: Scraper, website: FakeWebsite
+) -> None:
+    website.pages |= {BENFICA: httpx.Response(503), PORTO: httpx.Response(503)}
+    report, wait = scraper.check()
+    assert (report.new, wait) == (1, 300)
+
+
+def test_two_club_pages_with_an_outage_do_not_stop_the_others_forever(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher
+) -> None:
+    website.pages |= {BENFICA: httpx.Response(503), BRAGA: httpx.Response(503)}
+    reports = [scraper.check()[0] for _ in range(4)]
+    assert [report.new for report in reports] == [0, 0, 0, 1]
+    assert "benfica: skipped for" in (reports[-1].error or "")
+
+
+@pytest.mark.parametrize("bad", [LATEST, BRAGA, "/noticias/g-1"])
+def test_unreadable_robots_txt_is_a_problem_of_the_whole_website(
+    scraper: Scraper,
+    fetcher: Fetcher,
+    publisher: ListPublisher,
+    monkeypatch: pytest.MonkeyPatch,
+    bad: str,
+) -> None:
+    get = fetcher.get
+    asked: list[str] = []
+
+    def stub(url: str, *rest: object) -> Page | None:
+        asked.append(url.removeprefix(SITE))
+        if asked[-1] == bad:
+            raise RobotsError("can't read robots.txt")
+        return get(url)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fetcher, "get", stub)
+        report, wait = scraper.check()
+    assert (report.error, wait) == ("can't read robots.txt", 300)
+    assert asked[-1] == bad  # Nothing is read after it.
+    assert scraper.check()[0].error is None
+    assert len(publisher.articles) == 3
+
+
+# Broken pages
+
+
+def test_a_broken_article_is_tried_again_after_a_day(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher, clock: FakeClock
+) -> None:
+    good = website.pages["/noticias/g-1"]
+    website.pages["/noticias/g-1"] = BROKEN
+    first = scraper.check()[0]
+    assert first.error == f"1 articles with an unknown layout, first {SITE}/noticias/g-1"
+    for _ in range(5):
+        scraper.check()
+    assert website.paths().count("/noticias/g-1") == 3
+    website.pages["/noticias/g-1"] = good
+    clock.passed += DAY
+    assert scraper.check()[0].new == 1
+    assert sent(publisher)[-1] == ("g-1", ("braga",))
+
+
+def test_slows_down_only_when_all_articles_are_broken(
+    scraper: Scraper, website: FakeWebsite
+) -> None:
+    good = website.pages["/noticias/b-1"]
+    website.pages |= {f"/noticias/{name}": BROKEN for name in ("b-1", "g-1", "p-1")}
+    report, wait = scraper.check()
+    assert (report.failed, wait) == (3, 600)
+    assert report.error is not None and report.error.startswith("3 articles")
+    website.pages["/noticias/b-1"] = good
+    assert scraper.check()[1] == 300
+
+
+@pytest.mark.parametrize("answer", [httpx.Response(404), BROKEN])
+def test_news_arrives_without_the_page_with_the_latest_news(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher, answer: httpx.Response
+) -> None:
+    website.pages[LATEST] = answer
+    report, wait = scraper.check()
+    assert (report.new, wait) == (3, 600)
+    assert report.error is not None and report.error.startswith("latest news: ")
+    for _ in range(3):
+        scraper.check()
+    website.pages[PORTO] = links("p-2", "p-1")
+    assert scraper.check()[0].new == 1
+
+
+@pytest.mark.parametrize(("status", "wait"), [(403, DAY), (429, 600), (503, 300)])
+def test_other_problems_of_the_latest_news_stop_the_check(
+    scraper: Scraper, website: FakeWebsite, status: int, wait: float
+) -> None:
+    website.pages[LATEST] = httpx.Response(status)
+    assert scraper.check()[1] == wait
+    assert set(website.paths()) == {"/robots.txt", LATEST}
+
+
+def test_a_club_page_that_is_always_blocked_is_skipped_for_a_week(
+    scraper: Scraper, website: FakeWebsite, clock: FakeClock
+) -> None:
+    website.pages[BRAGA] = httpx.Response(403)
+    for _ in range(2):
+        report, wait = scraper.check()
+        assert (report.new, wait) == (0, DAY)
+        clock.sleep(wait)
+    assert "braga: skipped for 168.0 hours" in (report.error or "")
+    report, wait = scraper.check()
+    assert (report.new, wait) == (2, 300)
+    assert "braga: skipped for 144.0 hours" in (report.error or "")
+    clock.passed += 6 * DAY
+    website.pages[BRAGA] = links("g-1")
+    report, _ = scraper.check()
+    assert (report.new, report.error) == (1, None)
+
+
+# The lists
+
+
+def test_a_club_page_that_is_slower_than_the_latest_news(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher
+) -> None:
+    for _ in range(2):
+        scraper.check()
+    website.pages[LATEST] = links("b-2", "b-1")
+    assert scraper.check()[0].new == 0
+    website.pages[BENFICA] = links("b-2", "b-1")
+    assert scraper.check()[0].new == 1
+    website.requests.clear()
+    scraper.check()
+    assert website.paths() == ["/robots.txt", LATEST]
+
+
+def test_two_saved_versions_of_the_lists_are_not_news(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher
+) -> None:
+    versions = [links("b-1"), links("b-1", title="Novo título")]
+    for number in range(4):
+        website.pages |= {LATEST: versions[number % 2], BENFICA: versions[number % 2]}
+        scraper.check()
+    assert len(publisher.articles) == 4  # Three articles, and one new title.
+    website.requests.clear()
+    for number in range(10):
+        website.pages |= {LATEST: versions[number % 2], BENFICA: versions[number % 2]}
+        scraper.check()
+    assert set(website.paths()) == {"/robots.txt", LATEST}
+
+
+def test_an_article_that_leaves_and_returns_is_sent_once(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher, clock: FakeClock
+) -> None:
+    scraper.check()
+    website.pages |= {LATEST: links("p-2"), PORTO: links("p-2")}
+    assert scraper.check()[0].new == 1
+    clock.passed += 23 * HOUR
+    website.pages |= {LATEST: links("b-3"), PORTO: links("p-2", "p-1")}
+    assert scraper.check()[0].new == 0
+
+
+def test_a_renamed_club_loses_its_old_tag(
+    scraper: Scraper, publisher: ListPublisher, clubs: dict[str, str]
+) -> None:
+    scraper.check()
+    clubs["fc-porto"] = clubs.pop("porto")
+    assert scraper.check()[0].new == 1
+    assert sent(publisher)[-1] == ("p-1", ("fc-porto",))
+
+
+def test_a_removed_club_loses_its_tag(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher, clubs: dict[str, str]
+) -> None:
+    website.pages[PORTO] = links("b-1")
+    scraper.check()
+    assert ("b-1", ("benfica", "porto")) in sent(publisher)
+    del clubs["porto"]
+    assert scraper.check()[0].new == 0
+    website.pages |= {LATEST: links("b-2"), BRAGA: links("b-1")}
+    assert scraper.check()[0].new == 1
+    assert sent(publisher)[-1] == ("b-1", ("benfica", "braga"))
+
+
+def test_an_error_of_the_club_map_stays_in_the_report(
+    website: FakeWebsite, fetcher: Fetcher, clock: FakeClock, clubs: dict[str, str]
+) -> None:
+    answers = iter([clubs])
+
+    def read_clubs() -> dict[str, str]:
+        try:
+            return next(answers)
+        except StopIteration:
+            raise ClubMapError("a mistake in the file") from None
+
+    website.pages[LATEST] = links("b-1")
+    running = Scraper(approved("abola"), read_clubs, fetcher, ListPublisher(), clock)
+    running.check()
+    report, _ = running.check()
+    # All club pages answer 404. This error is there only once.
+    assert report.error is not None
+    assert report.error.startswith("a mistake in the file; ")
+    assert report.error.count("404") == 1
+
+
+# A whole day
+
+
+class NewsDay:
+    """A website with a new article every 20 minutes, on the page of one or two of 18 clubs."""
+
+    CLUBS = tuple(f"/futebol/clube-{number}" for number in range(18))
+    EVERY, SLOW = 20 * 60.0, 240.0
+    COUNT = 72
+
+    def __init__(self, clock: FakeClock) -> None:
+        self.clock = clock
+        self.problem: Callable[[float, str], httpx.Response | None] = lambda now, path: None
+
+    def clubs_of(self, number: int) -> set[str]:
+        """Each sixth article is about a game of two clubs."""
+        first = number * 5 % 18
+        return {self.CLUBS[n % 18] for n in ((first, first + 1) if number % 6 == 0 else (first,))}
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path, now = request.url.path, self.clock.monotonic()
+        if answer := self.problem(now, path):
+            return answer
+        if path == LATEST:
+            return self.page(self.published(now)[-15:])
+        if path in self.CLUBS:
+            # A club page shows an article some minutes after the latest news.
+            numbers = self.published(now - self.SLOW)
+            return self.page([n for n in numbers if path in self.clubs_of(n)][-10:])
+        return httpx.Response(200, content=fixture("abola", "article"))
+
+    def published(self, now: float) -> list[int]:
+        # The old articles have numbers below 100.
+        new = min(self.COUNT, max(0, int(now // self.EVERY)))
+        return [*range(64, 100), *range(100, 100 + new)]
+
+    def page(self, numbers: list[int]) -> httpx.Response:
+        return links(*(f"artigo-{number}" for number in reversed(numbers)))
+
+
+def test_a_day_with_an_outage_and_a_429_loses_no_news(clock: FakeClock) -> None:
+    clock.start = datetime(2026, 7, 1, 7, tzinfo=UTC)
+    day = NewsDay(clock)
+    website = FakeWebsite(clock)
+    website.pages |= {path: day for path in (LATEST, *day.CLUBS)}
+    website.pages |= {f"/noticias/artigo-{number}": day for number in range(64, 172)}
+    too_many: list[float] = []
+
+    def problem(now: float, path: str) -> httpx.Response | None:
+        if 4 * HOUR <= now < 5.5 * HOUR:
+            return httpx.Response(503)
+        if now >= 9 * HOUR and path.startswith("/noticias/") and not too_many:
+            too_many.append(now)
+            return httpx.Response(429, headers={"Retry-After": "1800"})
+        if now < 12 * HOUR and path == "/noticias/artigo-110":
+            return BROKEN
+        return None
+
+    day.problem = problem
+    publisher = ListPublisher()
+    fetcher = Fetcher(
+        approved("abola"), httpx.Client(transport=httpx.MockTransport(website)), clock
+    )
+    clubs = {path.rpartition("/")[2]: SITE + path for path in day.CLUBS}
+    scraper = Scraper(approved("abola"), lambda: clubs, fetcher, publisher, clock)
+    checks = 0
+    while clock.passed < 30 * HOUR:
+        clock.sleep(scraper.check()[1])
+        checks += 1
+
+    # Every article arrives with all its clubs, and it is sent only once.
+    expected = {
+        f"{SITE}/noticias/artigo-{n}": tuple(sorted(c.rpartition("/")[2] for c in day.clubs_of(n)))
+        for n in range(64, 172)
+    }
+    assert {a.url: a.tags for a in publisher.articles} == expected
+    assert len(publisher.articles) == len(expected)
+
+    requests = Counter(website.paths())
+    assert too_many
+    assert requests["/noticias/artigo-110"] == 4  # Three tries, and one more after a day.
+    # Without problems, each check reads two pages, and the club pages twice for each news.
+    assert len(website.requests) < 2 * checks + 2 * 18 * (day.COUNT + 1) + len(expected)
+    # The outage: never more than the four tries of one page in a check.
+    outage = [t for t in website.times if 4 * HOUR <= t < 5.5 * HOUR]
+    assert len(outage) < 40
+    # After the 429, the website gets the rest it asked for.
+    assert not [t for t in website.times if too_many[0] < t < too_many[0] + 1800]
+    assert all(b - a >= 5 for a, b in zip(website.times, website.times[1:], strict=False))

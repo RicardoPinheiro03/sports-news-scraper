@@ -38,7 +38,7 @@ def scraper(
     return Scraper(approved("abola"), lambda: {"benfica": SITE + CLUB}, fetcher, publisher, clock)
 
 
-def test_second_check_reads_only_the_list(
+def test_a_check_without_news_reads_only_the_list(
     scraper: Scraper, website: FakeWebsite, publisher: ListPublisher
 ) -> None:
     report, wait = scraper.check()
@@ -47,6 +47,7 @@ def test_second_check_reads_only_the_list(
     # The oldest article goes first.
     assert [a.url.rpartition("-")[2] for a in publisher.articles] == ["1003", "1002", "1001"]
 
+    scraper.check()  # After news, the club pages are read once more.
     website.requests.clear()
     report, _ = scraper.check()
     assert (report.found, report.new) == (3, 0)

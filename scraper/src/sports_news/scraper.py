@@ -9,13 +9,16 @@ from sports_news.clock import Clock
 from sports_news.errors import (
     BlockedError,
     ClubMapError,
+    FetchError,
     LayoutError,
     PublishError,
     RateLimitedError,
+    RobotsError,
     ScraperError,
     TemporaryError,
 )
 from sports_news.fetcher import Fetcher
+from sports_news.memory import Failure, Memory
 from sports_news.models import LISBON, CheckReport
 from sports_news.parser import parse_article, parse_club_page, parse_list
 from sports_news.publisher import Publisher
@@ -26,9 +29,8 @@ MAX_INTERVAL = 3600.0
 BLOCKED_WAIT = 24 * 3600.0
 NIGHT_HOURS = range(0, 7)
 NIGHT_FACTOR = 3
-MAX_ATTEMPTS = 3
-LATER = 3600.0
-MUCH_LATER = 7 * 24 * 3600.0
+MAX_TEMPORARY = 2
+"""After this many pages in a row without a good answer, the whole website has a problem."""
 
 log = logging.getLogger(__name__)
 
@@ -41,8 +43,8 @@ class _ListPage:
     articles: dict[str, str] = field(default_factory=dict)
     """Address -> title in the list. The newest article is first."""
     validators: Mapping[str, str] = field(default_factory=dict)
-    due: bool = True
-    """It still has to be read, because there is news or the last try failed."""
+    due: int = 1
+    """How many times it still has to be read. A failed try does not count."""
 
 
 @dataclass
@@ -72,12 +74,8 @@ class Scraper:
         self._slowdown = 1.0
         self._latest = _ListPage(source.latest)
         self._clubs: dict[str, _ListPage] = {}
-        self._seen: dict[str, tuple[str, frozenset[str]]] = {}
-        """Articles that are done: address -> title in the list, and clubs."""
-        self._attempts: dict[tuple[str, str, str], int] = {}
-        """Failures of an article: (address, title in the list, kind of failure) -> count."""
-        self._not_before: dict[tuple[str, str], float] = {}
-        """Articles that often failed: when to try them again."""
+        self._memory = Memory(clock)
+        self._temporary_in_a_row = 0
 
     def run_forever(self) -> None:
         while True:
@@ -91,20 +89,21 @@ class Scraper:
         report = CheckReport(website=self._source.name, started_at=now, ended_at=now)
         wait: float | None = None
         try:
-            self._collect(report)
-            self._slowdown = max(1.0, self._slowdown / 2)
+            if self._collect(report):
+                self._slowdown = max(1.0, self._slowdown / 2)
+            else:
+                self._slow_down()
         except BlockedError as error:
             _add_error(report, str(error))
             wait = BLOCKED_WAIT
-        except LayoutError as error:
-            _add_error(report, str(error))
-            self._slow_down()
         except RateLimitedError as error:
             _add_error(report, str(error))
             self._slow_down()
             wait = max(error.retry_after or 0.0, self._next_interval())
         except ScraperError as error:
             _add_error(report, str(error))
+            if _is_page_problem(error):
+                self._slow_down()
         except Exception as error:
             # The loop must go on. Show only the type, because the text can come from the page.
             _add_error(report, f"unexpected {type(error).__name__}")
@@ -132,24 +131,24 @@ class Scraper:
     def _count(self, page: _ListPage, club: str | None) -> int | str:
         try:
             self._refresh(page, club)
-        except (BlockedError, RateLimitedError):
+        except (BlockedError, RateLimitedError, RobotsError):
             raise
         except ScraperError as error:
             return str(error)
         return len(page.articles)
 
-    def _collect(self, report: CheckReport) -> None:
+    def _collect(self, report: CheckReport) -> bool:
+        """Do one check. The result is False when the website looks changed or broken."""
+        self._temporary_in_a_row = 0
         self._load_clubs(report)
         self._fetcher.forget_robots()
-        latest_problem = self._look_for_news()
+        latest_is_good = self._look_for_news(report)
         self._read_club_pages(report)
         articles = self._join()
         report.found = len(articles)
-        self._forget_old(articles)
-        for url, listed in articles.items():
-            self._collect_article(url, listed, report)
-        if latest_problem:
-            raise latest_problem
+        listed = [(url, title) for url, item in articles.items() for title in item.titles]
+        self._memory.update_listed([*listed, *((page.url, "") for page in self._clubs.values())])
+        return self._collect_articles(articles, report) and latest_is_good
 
     def _load_clubs(self, report: CheckReport) -> None:
         """Use the newest club map. A mistake in the file does not stop a running scraper."""
@@ -166,56 +165,90 @@ class Scraper:
             for club, url in clubs.items()
         }
 
-    def _look_for_news(self) -> LayoutError | None:
-        """When the latest news has something new, all club pages must be read."""
-        before = dict(self._latest.articles)
-        problem = None
+    def _look_for_news(self, report: CheckReport) -> bool:
+        """When the latest news has something new, all club pages must be read.
+
+        The result is False when this page has a problem. It only saves requests, so without it
+        we read the club pages at every check.
+        """
         try:
-            changed = self._refresh(self._latest, None)
-        except LayoutError as error:
-            # This page only saves requests. Without it, read the club pages at every check.
-            problem = error
-            changed = True
-            news = True
-        else:
-            news = any(before.get(url) != title for url, title in self._latest.articles.items())
-        if changed and news:
+            self._refresh(self._latest, None)
+        except ScraperError as error:
+            if not _is_page_problem(error):
+                raise
+            _add_error(report, f"latest news: {error}")
             for page in self._clubs.values():
-                page.due = True
-        return problem
+                page.due = max(page.due, 1)
+            return False
+        if self._memory.has_news(self._latest.articles):
+            for page in self._clubs.values():
+                # Now and at the next check, because a club page can be slower than this page.
+                page.due = 2
+        return True
 
     def _read_club_pages(self, report: CheckReport) -> None:
-        due = [(club, page) for club, page in self._clubs.items() if page.due]
+        clubs = [item for item in self._clubs.items() if not self._is_skipped(*item, report)]
+        first_error = report.error
         problems: list[ScraperError] = []
-        for club, page in due:
+        for club, page in clubs:
+            if not page.due:
+                continue
             try:
                 self._refresh(page, club)
-            except (BlockedError, RateLimitedError):
-                raise
             except ScraperError as error:
+                self._mark_failure(page.url, "", error)
+                if self._must_stop(error):
+                    self._is_skipped(club, page, report)
+                    raise
                 # One wrong address must not stop the other clubs.
                 problems.append(error)
                 _add_error(report, f"{club}: {error}")
-        if problems and len(problems) == len(self._clubs):
-            report.error = None  # The error below says the same.
+            else:
+                self._temporary_in_a_row = 0
+                self._memory.mark_good(page.url, "")
+        if problems and len(problems) == len(clubs):
+            report.error = first_error  # The error below says the same.
             raise problems[0]
 
-    def _refresh(self, page: _ListPage, club: str | None) -> bool:
-        """Read a list again. The result is False when it did not change."""
+    def _is_skipped(self, club: str, page: _ListPage, report: CheckReport) -> bool:
+        """A club page that failed too often must wait. The report says so."""
+        wait = self._memory.wait_time(page.url, "")
+        if wait:
+            _add_error(report, f"{club}: skipped for {wait / 3600:.1f} hours after many failures")
+        return wait > 0
+
+    def _mark_failure(self, url: str, title: str, error: Exception) -> None:
+        if isinstance(error, BlockedError):
+            # The other pages still work. So the second time, this page is the problem.
+            self._memory.mark_failed(url, title, Failure.BLOCKED)
+        elif isinstance(error, (TemporaryError, RobotsError)):
+            self._memory.mark_failed(url, title, Failure.TEMPORARY)
+
+    def _must_stop(self, error: Exception) -> bool:
+        """True when the next page would probably fail too."""
+        if isinstance(error, TemporaryError):
+            self._temporary_in_a_row += 1
+            if self._temporary_in_a_row >= MAX_TEMPORARY:
+                self._slow_down()
+                return True
+            return False
+        self._temporary_in_a_row = 0  # The website did answer.
+        return isinstance(error, (BlockedError, RateLimitedError, RobotsError, PublishError))
+
+    def _refresh(self, page: _ListPage, club: str | None) -> None:
+        """Read a list again. It stays as it is when the website says that nothing changed."""
         # Without a good end, the next request asks for the full page.
         validators, page.validators = page.validators, {}
         answer = self._fetcher.get(page.url, validators)
         if answer is None:
             page.validators = validators
-            page.due = False
-            return False
-        if club is None:
-            page.articles = parse_list(self._source, answer)
         else:
-            page.articles = parse_club_page(self._source, answer, page.url)
-        page.validators = answer.validators
-        page.due = False
-        return True
+            if club is None:
+                page.articles = parse_list(self._source, answer)
+            else:
+                page.articles = parse_club_page(self._source, answer, page.url)
+            page.validators = answer.validators
+        page.due = max(0, page.due - 1)
 
     def _join(self) -> dict[str, _Listed]:
         """Join the club pages, so that an article on two of them is one article with two tags.
@@ -238,56 +271,51 @@ class Scraper:
                     listed.titles.append(title)
         return joined
 
-    def _forget_old(self, articles: Mapping[str, _Listed]) -> None:
-        self._seen = {url: done for url, done in self._seen.items() if url in articles}
-        self._attempts = {key: n for key, n in self._attempts.items() if key[0] in articles}
-        self._not_before = {key: t for key, t in self._not_before.items() if key[0] in articles}
+    def _collect_articles(self, articles: Mapping[str, _Listed], report: CheckReport) -> bool:
+        """The result is False when no article could be read, because the layout changed."""
+        unreadable: list[str] = []
+        try:
+            for url, listed in articles.items():
+                self._collect_article(url, listed, report, unreadable)
+        finally:
+            if unreadable:
+                text = f"{len(unreadable)} articles with an unknown layout, first {unreadable[0]}"
+                _add_error(report, text)
+        return not unreadable or len(unreadable) < report.new + report.failed
 
-    def _collect_article(self, url: str, listed: _Listed, report: CheckReport) -> None:
+    def _collect_article(
+        self, url: str, listed: _Listed, report: CheckReport, unreadable: list[str]
+    ) -> None:
         """Read and publish one article, if it is new, or has a new title or a new club."""
-        old_title, old_clubs = self._seen.get(url, (None, frozenset[str]()))
-        if old_title in listed.titles and listed.clubs <= old_clubs:
-            return
         title = listed.titles[0]
-        done = (title, old_clubs | listed.clubs)
-        if self._clock.monotonic() < self._not_before.get((url, title), 0.0):
+        if self._memory.was_sent(url, listed.titles, listed.clubs):
             return
+        if self._memory.wait_time(url, title):
+            return
+        # Keep the tag of a club page that the article has left, but not of a club that is gone.
+        clubs = listed.clubs | (self._memory.sent_clubs(url) & self._clubs.keys())
         try:
             page = self._fetcher.get(url)
             if page is None:
-                raise ScraperError(f"{url} answered 304 to a normal request")
-            article = parse_article(self._source, page, url, done[1], self._clock.now())
+                raise FetchError(f"{url} answered 304 to a normal request")
+            article = parse_article(self._source, page, url, clubs, self._clock.now())
             self._publisher.publish(article)
-        except BlockedError:
-            report.failed += 1
-            # The club pages still work. So the second time, this article is the problem.
-            if self._count_failure(url, title, "blocked") >= 2:
-                self._not_before[(url, title)] = self._clock.monotonic() + MUCH_LATER
-            raise
-        except (RateLimitedError, PublishError):
-            report.failed += 1
-            raise
-        except TemporaryError as error:
-            report.failed += 1
-            log.error("article failed, and we try it again later: %s", error)
-            if self._count_failure(url, title, "temporary") >= MAX_ATTEMPTS:
-                self._not_before[(url, title)] = self._clock.monotonic() + LATER
         except Exception as error:
             report.failed += 1
+            if isinstance(error, LayoutError):
+                unreadable.append(url)
             reason = str(error) if isinstance(error, ScraperError) else type(error).__name__
-            log.error("article failed: %s: %s", url, reason)
-            # Do not request a broken article at every check, forever.
-            if self._count_failure(url, title, "broken") >= MAX_ATTEMPTS:
-                self._seen[url] = done
+            log.error("article failed, and we try it again later: %s: %s", url, reason)
+            self._mark_failure(url, title, error)
+            if self._must_stop(error):
+                raise
+            if not isinstance(error, TemporaryError):
+                self._memory.mark_failed(url, title, Failure.BROKEN)
         else:
             report.new += 1
-            self._seen[url] = done
-
-    def _count_failure(self, url: str, title: str, kind: str) -> int:
-        """Count each kind alone, so that an outage does not use up the tries of a broken page."""
-        key = (url, title, kind)
-        self._attempts[key] = self._attempts.get(key, 0) + 1
-        return self._attempts[key]
+            self._temporary_in_a_row = 0
+            self._memory.mark_good(url, title)
+            self._memory.mark_sent(url, listed.titles, clubs)
 
     def _slow_down(self) -> None:
         self._slowdown = min(self._slowdown * 2, MAX_INTERVAL / MIN_INTERVAL)
@@ -297,6 +325,12 @@ class Scraper:
         if self._clock.now().astimezone(LISBON).hour in NIGHT_HOURS:
             interval *= NIGHT_FACTOR
         return interval
+
+
+def _is_page_problem(error: ScraperError) -> bool:
+    """This page is gone or changed. Other errors are about the whole website, or about us."""
+    whole_website = (BlockedError, RateLimitedError, TemporaryError, RobotsError)
+    return isinstance(error, (LayoutError, FetchError)) and not isinstance(error, whole_website)
 
 
 def _add_error(report: CheckReport, text: str) -> None:
