@@ -3,7 +3,7 @@ import { CLUBS, LEAGUES } from '../filters';
 import { safeArticleUrl } from '../links';
 import { NOW } from '../test/articles';
 import { createDemoNewsApi } from './demo';
-import type { Article, Filter } from './types';
+import { ArticleNotFoundError, type Article, type Filter } from './types';
 
 const api = createDemoNewsApi(() => NOW);
 
@@ -36,6 +36,23 @@ describe('createDemoNewsApi', () => {
     const articles = await readAll({ kind: 'league', id });
     expect(articles.length).toBeGreaterThan(0);
     expect(articles.length).toBeLessThan((await readAll({ kind: 'all' })).length);
+  });
+
+  it('gives text for every free article and none for a premium one', async () => {
+    const { signal } = new AbortController();
+    const articles = await readAll({ kind: 'all' });
+    expect(articles.some(({ isPremium }) => isPremium)).toBe(true);
+    for (const listed of articles) {
+      const { content, ...rest } = await api.getArticle(listed.id, signal);
+      expect(rest).toEqual(listed);
+      if (listed.isPremium) expect(content).toBeNull();
+      else expect(new Set(content?.map(({ type }) => type)).size).toBe(4);
+    }
+  });
+
+  it.each([0, 999])('does not have the article %i', async (id) => {
+    const { signal } = new AbortController();
+    await expect(api.getArticle(id, signal)).rejects.toThrow(ArticleNotFoundError);
   });
 
   it('has only links that the app can open', async () => {

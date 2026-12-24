@@ -1,4 +1,4 @@
-import type { Article, NewsApi } from './types';
+import { ArticleNotFoundError, type Article, type ContentPart, type NewsApi } from './types';
 
 const PAGE_SIZE = 10;
 const MINUTE = 60_000;
@@ -137,10 +137,51 @@ const DEMO_ARTICLES: DemoArticle[] = [
   },
 ];
 
+// The same plainly made-up text for every free article. It says nothing about real people.
+const DEMO_CONTENT: ContentPart[] = [
+  {
+    type: 'paragraph',
+    text: 'Este é um texto de demonstração. Foi inventado para mostrar como se lê uma notícia na aplicação e não relata nada que tenha acontecido.',
+  },
+  {
+    type: 'paragraph',
+    text: 'Os parágrafos podem ser curtos.',
+  },
+  { type: 'subheading', text: 'Um subtítulo de exemplo' },
+  {
+    type: 'paragraph',
+    text: 'Também podem ser mais longos, para se ver como o texto se ajusta a um ecrã de telemóvel ou de computador. A largura da linha é limitada, para a leitura ser confortável, e as cores acompanham o modo claro ou escuro do aparelho.',
+  },
+  { type: 'quote', text: 'Esta citação é um exemplo e não foi dita por ninguém.' },
+  { type: 'list', items: ['Primeiro ponto de exemplo', 'Segundo ponto de exemplo'] },
+  { type: 'paragraph', text: 'Fim do texto de demonstração.' },
+];
+
 /** Made-up news, to use the app before the backend exists. */
 export function createDemoNewsApi(clock: () => Date): NewsApi {
   const start = clock().getTime();
+
+  function toArticle(article: DemoArticle, id: number): Article {
+    const time = new Date(start - article.minutesAgo * MINUTE);
+    return {
+      id,
+      newspaper: article.newspaper,
+      title: article.title,
+      url: HOME_PAGES[article.newspaper],
+      isPremium: article.isPremium ?? false,
+      publishedAt: time,
+      firstSeenAt: time,
+      clubs: article.clubs,
+    };
+  }
+
   return {
+    async getArticle(id) {
+      const found = DEMO_ARTICLES[id - 1];
+      if (!found) throw new ArticleNotFoundError();
+      const article = toArticle(found, id);
+      return { ...article, content: article.isPremium ? null : DEMO_CONTENT };
+    },
     async listArticles(filter, cursor) {
       const offset = Number(cursor ?? 0);
       const matches = DEMO_ARTICLES.map((article, index) => ({ article, id: index + 1 })).filter(
@@ -150,19 +191,7 @@ export function createDemoNewsApi(clock: () => Date): NewsApi {
       );
       const end = offset + PAGE_SIZE;
       return {
-        articles: matches.slice(offset, end).map(({ article, id }): Article => {
-          const time = new Date(start - article.minutesAgo * MINUTE);
-          return {
-            id,
-            newspaper: article.newspaper,
-            title: article.title,
-            url: HOME_PAGES[article.newspaper],
-            isPremium: article.isPremium ?? false,
-            publishedAt: time,
-            firstSeenAt: time,
-            clubs: article.clubs,
-          };
-        }),
+        articles: matches.slice(offset, end).map(({ article, id }) => toArticle(article, id)),
         nextCursor: end < matches.length ? String(end) : null,
       };
     },

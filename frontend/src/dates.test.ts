@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatTime, groupByDay } from './dates';
+import { formatTime, groupByDay, formatDateTime } from './dates';
 import { article, NOW } from './test/articles';
 
 const at = (id: number, time: string) => article({ id, publishedAt: new Date(time) });
@@ -46,5 +46,14 @@ describe('groupByDay', () => {
       NOW,
     );
     expect(days[0]?.label).toBe('Ontem');
+  });
+});
+
+describe('formatDateTime', () => {
+  it('writes the day and the time in Lisbon', () => {
+    // In summer Lisbon is one hour ahead of UTC, so this is already the next day.
+    const written = formatDateTime(new Date('2026-07-15T23:30:00Z'));
+    expect(written).toContain('16 de julho de 2026');
+    expect(written).toContain('00:30');
   });
 });

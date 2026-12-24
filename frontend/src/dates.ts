@@ -15,6 +15,15 @@ const dayFormat = new Intl.DateTimeFormat('pt-PT', {
   month: 'long',
 });
 
+const dateTimeFormat = new Intl.DateTimeFormat('pt-PT', {
+  timeZone,
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
 export interface Day {
   key: string;
   label: string;
@@ -27,6 +36,10 @@ export function articleTime(article: Article): Date {
 
 export function formatTime(time: Date): string {
   return timeFormat.format(time);
+}
+
+export function formatDateTime(time: Date): string {
+  return dateTimeFormat.format(time);
 }
 
 function dayLabel(key: string, time: Date, now: Date): string {

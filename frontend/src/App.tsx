@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { Filter, NewsApi } from './api/types';
+import { APP_NAME } from './appName';
+import { ArticlePage } from './components/ArticlePage';
 import { Feed } from './components/Feed';
 import { LoginButton } from './components/LoginButton';
 import { Menu } from './components/Menu';
 import { filterFromSearch, filterName, filterToHref } from './filters';
+import { articleHref, OpenArticleContext } from './navigation';
 
 interface Props {
   api: NewsApi;
@@ -13,29 +16,56 @@ interface Props {
   demo: boolean;
 }
 
-const APP_NAME = 'Notícias da Bola';
+/** What the page shows. On an article, `filter` is the feed that the reader came from. */
+type View =
+  { page: 'feed'; filter: Filter } | { page: 'article'; filter: Filter; id: number | null };
+
+/** The history entry of an article keeps the query of the feed in `from`. */
+function viewFromAddress(): View {
+  const { pathname, search } = window.location;
+  if (!/^\/artigo(\/|$)/.test(pathname)) return { page: 'feed', filter: filterFromSearch(search) };
+  const state = window.history.state as { from?: unknown } | null;
+  const from = typeof state?.from === 'string' ? state.from : '';
+  const id = Number(/^\/artigo\/([1-9]\d*)\/?$/.exec(pathname)?.[1]);
+  return {
+    page: 'article',
+    filter: filterFromSearch(from),
+    id: Number.isSafeInteger(id) ? id : null,
+  };
+}
 
 export function App({ api, clock, signInUrl, demo }: Props) {
-  const [filter, setFilter] = useState(() => filterFromSearch(window.location.search));
+  const [view, setView] = useState(viewFromAddress);
   const [loginNotice, setLoginNotice] = useState(false);
+  const { filter } = view;
   const title = filterName(filter);
 
   useEffect(() => {
-    const followAddress = () => setFilter(filterFromSearch(window.location.search));
+    const followAddress = () => setView(viewFromAddress());
     window.addEventListener('popstate', followAddress);
     return () => window.removeEventListener('popstate', followAddress);
   }, []);
 
   useEffect(() => {
-    document.title = `${title} | ${APP_NAME}`;
-  }, [title]);
+    // The article page sets its own title.
+    if (view.page === 'feed') document.title = `${title} | ${APP_NAME}`;
+  }, [view.page, title]);
+
+  function go(href: string, state: { from: string } | null) {
+    window.history.pushState(state, '', href);
+    setView(viewFromAddress());
+    window.scrollTo(0, 0);
+  }
 
   function select(next: Filter) {
     const href = filterToHref(next);
-    if (href === filterToHref(filter)) return;
-    window.history.pushState(null, '', href);
-    setFilter(next);
-    window.scrollTo(0, 0);
+    if (view.page === 'feed' && href === filterToHref(filter)) return;
+    go(href, null);
+  }
+
+  function openArticle(id: number) {
+    // `/?clube=porto` gives `?clube=porto`, and `/` gives an empty query.
+    go(articleHref(id), { from: filterToHref(filter).slice(1) });
   }
 
   return (
@@ -51,12 +81,26 @@ export function App({ api, clock, signInUrl, demo }: Props) {
           )}
         </div>
       </header>
-      {demo && <aside className="notice">Versão de demonstração: os títulos são inventados.</aside>}
+      {demo && (
+        <aside className="notice">Versão de demonstração: as notícias são inventadas.</aside>
+      )}
       <div className="page">
         <Menu selected={filter} onSelect={select} />
         <main>
-          <h1>{title}</h1>
-          <Feed key={filterToHref(filter)} api={api} clock={clock} filter={filter} />
+          {view.page === 'article' ? (
+            <ArticlePage
+              key={view.id}
+              api={api}
+              id={view.id}
+              backHref={filterToHref(filter)}
+              onBack={() => select(filter)}
+            />
+          ) : (
+            <OpenArticleContext value={openArticle}>
+              <h1>{title}</h1>
+              <Feed key={filterToHref(filter)} api={api} clock={clock} filter={filter} />
+            </OpenArticleContext>
+          )}
         </main>
       </div>
     </>

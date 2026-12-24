@@ -8,6 +8,7 @@ import {
   SignInRequiredError,
   type Article,
   type ArticlePage,
+  type FullArticle,
   type NewsApi,
 } from './api/types';
 import { App } from './App';
@@ -20,14 +21,17 @@ function page(articles: Article[], nextCursor: string | null = null): ArticlePag
 }
 
 function show(listArticles: NewsApi['listArticles'], signInUrl: string | null = '/sign-in') {
-  render(<App api={{ listArticles }} clock={clock} signInUrl={signInUrl} demo={false} />);
+  const api = { listArticles, getArticle: fakeGet() };
+  render(<App api={api} clock={clock} signInUrl={signInUrl} demo={false} />);
 }
+
+const fakeGet = () => vi.fn<NewsApi['getArticle']>();
 
 const fakeList = () => vi.fn<NewsApi['listArticles']>();
 
 describe('feed', () => {
   it('shows a loading message and then the news', async () => {
-    show(fakeList().mockResolvedValue(page([article({ clubs: ['porto'] })])));
+    show(fakeList().mockResolvedValue(page([article({ isPremium: null, clubs: ['porto'] })])));
     expect(screen.getByText('A carregar notícias…')).toBeVisible();
 
     const row = await screen.findByRole('article');
@@ -54,7 +58,8 @@ describe('feed', () => {
   });
 
   it('does not open an unsafe link', async () => {
-    show(fakeList().mockResolvedValue(page([article({ url: 'javascript:alert(1)' })])));
+    const unsafe = article({ isPremium: null, url: 'javascript:alert(1)' });
+    show(fakeList().mockResolvedValue(page([unsafe])));
     const row = await screen.findByRole('article');
     expect(within(row).queryByRole('link')).toBeNull();
     expect(within(row).getByText('Ligação indisponível')).toBeVisible();
@@ -184,5 +189,96 @@ describe('login button', () => {
     show(fakeList().mockResolvedValue(page([])), null);
     await userEvent.click(screen.getByRole('button', { name: 'Entrar' }));
     expect(screen.getByText(/Ainda não é possível entrar/)).toBeVisible();
+  });
+});
+
+describe('article address', () => {
+  const full: FullArticle = {
+    ...article({ id: 7, title: 'Uma notícia livre', clubs: ['porto'] }),
+    content: [{ type: 'paragraph', text: 'O texto da notícia.' }],
+  };
+
+  function showWith(getArticle = fakeGet().mockResolvedValue(full)) {
+    const listArticles = fakeList().mockResolvedValue(page([full]));
+    render(<App api={{ listArticles, getArticle }} clock={clock} signInUrl={null} demo={false} />);
+    return getArticle;
+  }
+
+  const open = async () =>
+    userEvent.click(await screen.findByRole('link', { name: 'Uma notícia livre' }));
+  const h1 = () => screen.getByRole('heading', { level: 1 });
+
+  it('opens a free article, with focus on its title and at the top', async () => {
+    window.history.replaceState(null, '', '/?clube=porto');
+    const get = showWith();
+    vi.mocked(window.scrollTo).mockClear();
+    await open();
+    expect(await screen.findByText('O texto da notícia.')).toBeVisible();
+    expect(window.location.pathname).toBe('/artigo/7');
+    expect(get.mock.calls[0]?.[0]).toBe(7);
+    expect(h1()).toHaveTextContent('Uma notícia livre');
+    expect(h1()).toHaveFocus();
+    expect(document.title).toBe('Uma notícia livre | Notícias da Bola');
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    expect(screen.getByRole('link', { name: 'FC Porto' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('goes back to the same filter with the link of the page', async () => {
+    window.history.replaceState(null, '', '/?clube=porto');
+    showWith();
+    await open();
+    const back = screen.getByRole('link', { name: 'Voltar às notícias' });
+    expect(back).toHaveAttribute('href', '/?clube=porto');
+    await userEvent.click(back);
+    expect(window.location.search).toBe('?clube=porto');
+    expect(h1()).toHaveTextContent('FC Porto');
+    expect(document.title).toBe('FC Porto | Notícias da Bola');
+    await screen.findByRole('article');
+  });
+
+  it('follows the back and forward buttons of the browser', async () => {
+    window.history.replaceState(null, '', '/?liga=liga-europa');
+    showWith();
+    await open();
+    await screen.findByText('O texto da notícia.');
+    act(() => window.history.back());
+    await waitFor(() => expect(h1()).toHaveTextContent('Liga Europa'));
+    act(() => window.history.forward());
+    await waitFor(() => expect(h1()).toHaveTextContent('Uma notícia livre'));
+    expect(screen.getByRole('link', { name: 'Voltar às notícias' })).toHaveAttribute(
+      'href',
+      '/?liga=liga-europa',
+    );
+  });
+
+  it('leaves the article when a filter is chosen, also the previous one', async () => {
+    showWith();
+    await open();
+    await userEvent.click(screen.getByRole('link', { name: 'Todas' }));
+    expect(window.location.pathname).toBe('/');
+    expect(h1()).toHaveTextContent('Todas as notícias');
+    await screen.findByRole('article');
+  });
+
+  it('loads the article of the address, and goes back to all news', async () => {
+    window.history.replaceState(null, '', '/artigo/7');
+    const get = showWith();
+    expect(await screen.findByText('O texto da notícia.')).toBeVisible();
+    expect(get.mock.calls[0]?.[0]).toBe(7);
+    expect(screen.getByRole('link', { name: 'Voltar às notícias' })).toHaveAttribute('href', '/');
+  });
+
+  it.each([
+    '/artigo',
+    '/artigo/',
+    '/artigo/abc',
+    '/artigo/0',
+    '/artigo/1/2',
+    '/artigo/99999999999999999999',
+  ])('says that %s does not exist, without asking the API', (address) => {
+    window.history.replaceState(null, '', address);
+    const get = showWith();
+    expect(h1()).toHaveTextContent('Notícia não encontrada');
+    expect(get).not.toHaveBeenCalled();
   });
 });

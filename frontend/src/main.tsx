@@ -4,6 +4,7 @@ import { createDemoNewsApi } from './api/demo';
 import { createHttpNewsApi } from './api/http';
 import { App } from './App';
 import './styles.css';
+import './article.css';
 
 // Spring Security starts the Keycloak sign-in at this address.
 const SIGN_IN_URL = '/oauth2/authorization/keycloak';

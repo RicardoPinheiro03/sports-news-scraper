@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHttpNewsApi } from './http';
-import { NewsApiError, SignInRequiredError, type Filter } from './types';
+import { ArticleNotFoundError, NewsApiError, SignInRequiredError, type Filter } from './types';
 
 function setup(answer: () => Response) {
   const fetcher = vi.fn<typeof fetch>(async () => answer());
@@ -42,7 +42,7 @@ describe('createHttpNewsApi', () => {
 
   it('refuses an answer that is not JSON', async () => {
     const { list } = setup(() => new Response('<!doctype html>'));
-    await expect(list()).rejects.toThrow();
+    await expect(list()).rejects.toThrow(NewsApiError);
   });
 
   it('stops the request when the caller stops', async () => {
@@ -54,4 +54,83 @@ describe('createHttpNewsApi', () => {
     controller.abort();
     expect(signal?.aborted).toBe(true);
   });
+});
+
+describe('getArticle', () => {
+  const raw = {
+    id: 7,
+    newspaper: 'Record',
+    title: 'Título',
+    url: 'https://www.record.pt/x',
+    isPremium: false,
+    publishedAt: null,
+    firstSeenAt: '2026-07-15T10:35:00Z',
+    clubs: [],
+    content: [{ type: 'paragraph', text: 'Texto' }],
+  };
+  const get = (fetcher: typeof fetch) =>
+    createHttpNewsApi(fetcher).getArticle(7, new AbortController().signal);
+
+  it('asks for the article by its id', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json(raw));
+    await expect(get(fetcher)).resolves.toMatchObject({ id: 7, content: raw.content });
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/articles/7', expect.anything());
+  });
+
+  it.each([
+    [401, SignInRequiredError],
+    [404, ArticleNotFoundError],
+    [500, NewsApiError],
+    [403, NewsApiError],
+  ])('turns the status %i into %o', async (status, error) => {
+    await expect(get(async () => new Response(null, { status }))).rejects.toThrow(error);
+  });
+
+  it('reports an answer that is not JSON, a wrong format and a lost network', async () => {
+    await expect(get(async () => new Response('<html>'))).rejects.toThrow(NewsApiError);
+    await expect(get(async () => Response.json({}))).rejects.toThrow(NewsApiError);
+    await expect(get(async () => Promise.reject(new TypeError('offline')))).rejects.toThrow(
+      NewsApiError,
+    );
+  });
+});
+
+describe('timeout', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const signal = new AbortController().signal;
+  // Answers only by failing, when the request is stopped.
+  const silent: typeof fetch = (_input, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
+    });
+
+  it.each(['listArticles', 'getArticle'] as const)(
+    '%s gives up after 10 seconds without an answer',
+    async (method) => {
+      vi.useFakeTimers();
+      // The real AbortSignal.timeout does not follow the fake clock.
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), ms);
+        return controller.signal;
+      });
+      const api = createHttpNewsApi(silent);
+      const failed = vi.fn();
+      const request =
+        method === 'getArticle'
+          ? api.getArticle(1, signal)
+          : api.listArticles({ kind: 'all' }, null, signal);
+      request.catch(failed);
+
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(failed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(failed).toHaveBeenCalledWith(expect.any(NewsApiError));
+      expect(timeout).toHaveBeenCalledWith(10_000);
+    },
+  );
 });
