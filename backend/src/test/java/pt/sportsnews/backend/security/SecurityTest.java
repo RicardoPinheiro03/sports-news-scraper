@@ -36,6 +36,7 @@ import org.springframework.session.config.annotation.web.http.EnableSpringHttpSe
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.util.UriComponentsBuilder;
+import pt.sportsnews.backend.web.Contract;
 
 /** The rules for browsers, apps and the health page, with a fake Keycloak. */
 @SpringBootTest(
@@ -51,7 +52,6 @@ import org.springframework.web.util.UriComponentsBuilder;
 class SecurityTest {
 
   private static final FakeKeycloak KEYCLOAK = new FakeKeycloak();
-  private static final ApiDescription API = new ApiDescription();
   private static final String ME = "/api/v1/me";
   private static final String SIGN_OUT = "/api/v1/sign-out";
 
@@ -135,8 +135,8 @@ class SecurityTest {
 
   @Test
   void everyAddressNeedsASignIn() {
-    API.check("GET", ME, browser.get(url(ME)));
-    API.check("POST", SIGN_OUT, browser.post(url(SIGN_OUT)));
+    Contract.check("GET", ME, browser.get(url(ME)));
+    Contract.check("POST", SIGN_OUT, browser.post(url(SIGN_OUT)));
     for (String path :
         List.of(
             "/",
@@ -153,7 +153,7 @@ class SecurityTest {
             "/oauth2/authorization/other")) {
       HttpResponse<String> answer = browser.get(url(path));
       assertThat(answer.statusCode()).as(path).isEqualTo(401);
-      API.check("GET", ME, answer);
+      Contract.check("GET", ME, answer);
       assertThat(answer.headers().firstValue("Location")).isEmpty();
     }
     assertThat(sessionCookie()).as("no session without a sign-in").isNull();
@@ -163,7 +163,7 @@ class SecurityTest {
   void aChangeWithoutASessionNeedsASignInAlsoWithACsrfToken() {
     String token = csrfToken();
     assertThat(token).isNotEmpty();
-    API.check("POST", SIGN_OUT, browser.post(url(SIGN_OUT), "X-XSRF-TOKEN", token));
+    Contract.check("POST", SIGN_OUT, browser.post(url(SIGN_OUT), "X-XSRF-TOKEN", token));
     assertThat(browser.post(url(SIGN_OUT), "X-XSRF-TOKEN", token).statusCode()).isEqualTo(401);
     assertThat(browser.post(url(SIGN_OUT)).statusCode()).isEqualTo(401);
   }
@@ -278,7 +278,7 @@ class SecurityTest {
     assertThat(browser.get(url(ME)).statusCode()).isEqualTo(200);
 
     signIn(claims -> claims.issueTime(Date.from(limit.minusSeconds(60))));
-    API.check("GET", ME, browser.get(url(ME)));
+    Contract.check("GET", ME, browser.get(url(ME)));
     assertThat(browser.get(url(ME)).statusCode()).isEqualTo(401);
     assertThat(browser.post(url(SIGN_OUT)).statusCode()).isEqualTo(401);
 
@@ -351,7 +351,7 @@ class SecurityTest {
     browser.deleteCookie(url("/"), "XSRF-TOKEN");
     HttpResponse<String> answer = browser.get(url(ME));
 
-    API.check("GET", ME, answer);
+    Contract.check("GET", ME, answer);
     assertThat(answer.body()).isEqualTo("{\"name\":\"Ana Inventada\"}");
     assertThat(setCookies(answer))
         .filteredOn(cookie -> cookie.startsWith("XSRF-TOKEN="))
@@ -379,10 +379,10 @@ class SecurityTest {
 
     HttpResponse<String> missing = browser.post(url(SIGN_OUT));
     assertThat(missing.statusCode()).isEqualTo(403);
-    API.check("POST", SIGN_OUT, missing);
+    Contract.check("POST", SIGN_OUT, missing);
     HttpResponse<String> wrong = browser.post(url(SIGN_OUT), "X-XSRF-TOKEN", "wrong");
     assertThat(wrong.statusCode()).isEqualTo(403);
-    API.check("POST", SIGN_OUT, wrong);
+    Contract.check("POST", SIGN_OUT, wrong);
     assertThat(browser.post(url("/api/v1/test")).statusCode()).isEqualTo(403);
 
     assertThat(browser.post(url("/api/v1/test"), "X-XSRF-TOKEN", token).statusCode())
@@ -405,7 +405,7 @@ class SecurityTest {
     HttpResponse<String> answer = browser.post(url(SIGN_OUT), "X-XSRF-TOKEN", csrfToken());
 
     assertThat(answer.statusCode()).isEqualTo(200);
-    API.check("POST", SIGN_OUT, answer);
+    Contract.check("POST", SIGN_OUT, answer);
     assertThat(answer.body())
         .isEqualTo(
             "{\"redirectTo\":\"%s/protocol/openid-connect/logout?id_token_hint=%s&post_logout_redirect_uri=%s\"}"
@@ -427,7 +427,7 @@ class SecurityTest {
         browser.get(url(ME), bearer(KEYCLOAK.accessToken(claims -> claims)));
 
     assertThat(answer.body()).isEqualTo("{\"name\":\"Ana Inventada\"}");
-    API.check("GET", ME, answer);
+    Contract.check("GET", ME, answer);
     assertThat(setCookies(answer)).isEmpty();
     assertThat(
             browser
@@ -464,7 +464,7 @@ class SecurityTest {
   void refusesAWrongTokenAlsoWithASession(String name, String token) {
     HttpResponse<String> answer = browser.get(url(ME), bearer(token));
     assertThat(answer.statusCode()).isEqualTo(401);
-    API.check("GET", ME, answer);
+    Contract.check("GET", ME, answer);
     assertThat(answer.headers().firstValue("WWW-Authenticate")).contains("Bearer");
 
     signIn();
@@ -510,7 +510,7 @@ class SecurityTest {
             csrf);
 
     assertThat(answer.statusCode()).isEqualTo(401);
-    API.check("POST", SIGN_OUT, answer);
+    Contract.check("POST", SIGN_OUT, answer);
     assertThat(browser.get(url(ME)).statusCode()).as("the session still works").isEqualTo(200);
   }
 

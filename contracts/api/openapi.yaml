@@ -156,6 +156,7 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/League' }
         '401': { $ref: '#/components/responses/SignInRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /api/v1/websites:
     get:
       tags: [lists]
@@ -188,6 +189,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/SignInRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /api/v1/sign-out:
     post:
       tags: [account]
@@ -220,6 +222,7 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 components:
   securitySchemes:
     sessionCookie:
@@ -247,7 +250,7 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     Unavailable:
-      description: The news cannot be read now. Try again later.
+      description: The news or the sign-in cannot be checked now. Try again later.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }

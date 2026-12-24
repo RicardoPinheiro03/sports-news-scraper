@@ -193,7 +193,8 @@ class StoreConfigurationTest {
                     """
                         .formatted(hex(32))),
                 "/etc/garage.toml")
-            .waitingFor(Wait.forListeningPorts(3900));
+            // The image has no shell, so Testcontainers can not look at the port from the inside.
+            .waitingFor(Wait.forHttp("/").forPort(3900).forStatusCodeMatching(status -> true));
 
     Garage() throws Exception {
       container.start();

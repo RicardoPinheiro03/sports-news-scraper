@@ -32,6 +32,7 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.MountableFile;
+import pt.sportsnews.backend.web.Contract;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -57,7 +58,6 @@ class KeycloakTest {
   private static final String GOOGLE_SECRET = random();
   private static final String REDIS_PASSWORD = random();
   private static final String ADMIN_PASSWORD = random();
-  private static final ApiDescription API = new ApiDescription();
   private static final JsonMapper JSON = new JsonMapper();
   private static final KeycloakAdmin ADMIN = new KeycloakAdmin(PUBLIC, ADMIN_PASSWORD);
 
@@ -198,7 +198,7 @@ class KeycloakTest {
 
     HttpResponse<String> me = browser.get(url(ME));
     assertThat(me.statusCode()).isEqualTo(200);
-    API.check("GET", ME, me);
+    Contract.check("GET", ME, me);
     assertThat(me.body()).isEqualTo("{\"name\":\"" + user + "\"}");
 
     browser = new Browser();
@@ -213,7 +213,7 @@ class KeycloakTest {
     signInForTheFirstTime();
     HttpResponse<String> answer = signOut();
 
-    API.check("POST", SIGN_OUT, answer);
+    Contract.check("POST", SIGN_OUT, answer);
     assertThat(browser.get(url(ME)).statusCode()).isEqualTo(401);
     String id = ADMIN.users(REALM, user).get(0).get("id").asString();
     assertThat(ADMIN.get("/" + REALM + "/users/" + id + "/sessions")).hasSize(1);
@@ -585,7 +585,7 @@ class KeycloakTest {
       HttpResponse<String> me =
           new Browser()
               .get(url(ME), "Authorization", "Bearer " + answer.get("access_token").asString());
-      API.check("GET", ME, me);
+      Contract.check("GET", ME, me);
       assertThat(me.body()).isEqualTo("{\"name\":\"" + user + "\"}");
       assertThat(
               new Browser()

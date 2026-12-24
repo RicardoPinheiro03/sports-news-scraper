@@ -10,6 +10,7 @@ import java.io.UncheckedIOException;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import org.yaml.snakeyaml.Yaml;
@@ -18,7 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /** Reads {@code contracts/api/openapi.yaml} and checks real answers against it. */
-final class Contract {
+public final class Contract {
 
   private static final JsonMapper JSON = new JsonMapper();
   private static final JsonNode API = read();
@@ -38,14 +39,15 @@ final class Contract {
   }
 
   /** Every operation, such as {@code GET /api/v1/clubs}. */
-  static Set<String> operations() {
+  public static Set<String> operations() {
     Set<String> operations = new TreeSet<>();
     API.path("paths")
         .properties()
         .forEach(path ->
             path.getValue()
                 .propertyNames()
-                .forEach(method -> operations.add(method.toUpperCase() + " " + path.getKey())));
+                .forEach(method ->
+                    operations.add(method.toUpperCase(Locale.ROOT) + " " + path.getKey())));
     return operations;
   }
 
@@ -59,21 +61,26 @@ final class Contract {
     return names;
   }
 
-  /** Check the status, the content type and the JSON, and give the JSON back. */
+  /** The same for a GET. */
   static JsonNode check(String path, HttpResponse<String> answer) {
+    return check("GET", path, answer);
+  }
+
+  /** Check the status, the content type and the JSON, and give the JSON back. */
+  public static JsonNode check(String method, String path, HttpResponse<String> answer) {
     JsonNode response =
         API.path("paths")
             .path(path)
-            .path("get")
+            .path(method.toLowerCase(Locale.ROOT))
             .path("responses")
             .path(String.valueOf(answer.statusCode()));
     assertThat(response.isMissingNode())
-        .as("%s can give %s: %s", path, answer.statusCode(), answer.body())
+        .as("%s %s can give %s: %s", method, path, answer.statusCode(), answer.body())
         .isFalse();
     if (response.has("$ref")) {
       response = API.at(response.path("$ref").asString().substring(1));
     }
-    String type = answer.headers().firstValue("Content-Type").orElseThrow();
+    String type = answer.headers().firstValue("Content-Type").orElseThrow().split(";")[0];
     JsonNode schema = response.path("content").path(type).path("schema");
     assertThat(schema.isMissingNode()).as("%s can give %s", path, type).isFalse();
     JsonNode body = JSON.readTree(answer.body());
@@ -82,7 +89,7 @@ final class Contract {
   }
 
   /** Check JSON against one of the named schemas. */
-  static JsonNode checkSchema(String name, String json) {
+  public static JsonNode checkSchema(String name, String json) {
     JsonNode body = JSON.readTree(json);
     check(API.path("components").path("schemas").path(name), body);
     return body;

@@ -10,6 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import pt.sportsnews.backend.web.Contract;
 
 /** The backend starts and answers without Keycloak and without Redis. Nobody listens on port 1. */
 @SpringBootTest(
@@ -26,7 +27,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
     })
 class ServicesDownTest {
 
-  private static final ApiDescription API = new ApiDescription();
   private static final String ME = "/api/v1/me";
 
   @LocalServerPort int port;
@@ -50,7 +50,7 @@ class ServicesDownTest {
   void aRequestWithoutASignInStillGets401() {
     HttpResponse<String> answer = browser.get(url(ME));
     assertThat(answer.statusCode()).isEqualTo(401);
-    API.check("GET", ME, answer);
+    Contract.check("GET", ME, answer);
   }
 
   @Test
@@ -76,7 +76,7 @@ class ServicesDownTest {
   private static void assertUnavailable(HttpResponse<String> answer) {
     assertThat(answer.statusCode()).isEqualTo(503);
     // The API description has a 503 for the news, with the same form.
-    API.check("GET", "/api/v1/clubs", answer);
+    Contract.check("GET", "/api/v1/clubs", answer);
     assertThat(answer.body()).doesNotContain("localhost", "Exception");
     assertThat(answer.headers().firstValue("Content-Security-Policy")).isPresent();
   }

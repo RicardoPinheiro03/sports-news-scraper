@@ -15,17 +15,20 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /** Gives keys and tokens like Keycloak, on two addresses: a public and an internal one. */
-final class FakeKeycloak implements AutoCloseable {
+public final class FakeKeycloak implements AutoCloseable {
 
   /** Nobody listens on the public address, so only the browser can use it. */
-  static final String ISSUER = "https://sign-in.invalid/realms/sports-news";
+  public static final String ISSUER = "https://sign-in.invalid/realms/sports-news";
 
   static final String CLIENT = "sports-news-pwa";
 
@@ -36,7 +39,7 @@ final class FakeKeycloak implements AutoCloseable {
   volatile String lastTokenLogin;
   private final HttpServer server;
 
-  FakeKeycloak() {
+  public FakeKeycloak() {
     try {
       server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     } catch (IOException e) {
@@ -62,7 +65,20 @@ final class FakeKeycloak implements AutoCloseable {
     server.start();
   }
 
-  String internalUrl() {
+  /** Signs in like a browser. The code is what a real Keycloak would give after its pages. */
+  public HttpResponse<String> signIn(Browser browser, String app) {
+    HttpResponse<String> start = browser.get(app + "/oauth2/authorization/keycloak");
+    Map<String, String> request =
+        UriComponentsBuilder.fromUriString(Browser.location(start))
+            .build()
+            .getQueryParams()
+            .toSingleValueMap();
+    idToken = sign(idTokenClaims(request.get("nonce")), key);
+    return browser.get(
+        app + "/login/oauth2/code/keycloak?code=made-up-code&state=" + request.get("state"));
+  }
+
+  public String internalUrl() {
     return "http://localhost:" + server.getAddress().getPort() + "/realms/sports-news";
   }
 

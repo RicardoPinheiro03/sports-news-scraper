@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
  * A small browser for tests. It keeps cookies for each server and path, also the "Secure" ones, and
  * it does not follow redirects by itself.
  */
-final class Browser {
+public final class Browser {
 
   private static final HttpClient CLIENT =
       HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
@@ -29,11 +29,11 @@ final class Browser {
 
   private final Map<Cookie, String> cookies = new HashMap<>();
 
-  HttpResponse<String> get(String url, String... headers) {
+  public HttpResponse<String> get(String url, String... headers) {
     return send("GET", url, BodyPublishers.noBody(), headers);
   }
 
-  HttpResponse<String> post(String url, String... headers) {
+  public HttpResponse<String> post(String url, String... headers) {
     return send("POST", url, BodyPublishers.noBody(), headers);
   }
 
@@ -78,7 +78,7 @@ final class Browser {
   }
 
   /** The value of a cookie, or null. */
-  String cookie(String url, String name) {
+  public String cookie(String url, String name) {
     URI address = URI.create(url);
     return cookies.entrySet().stream()
         .filter(cookie -> cookie.getKey().name().equals(name) && isFor(cookie.getKey(), address))
@@ -99,7 +99,7 @@ final class Browser {
     return answer.headers().allValues("Set-Cookie");
   }
 
-  static String location(HttpResponse<?> answer) {
+  public static String location(HttpResponse<?> answer) {
     return answer.headers().firstValue("Location").orElseThrow();
   }
 
