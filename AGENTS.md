@@ -26,9 +26,9 @@ Do not do work outside the task. Write extra ideas in the "Later" section of `RO
 
 ## Which model to use
 
-- **Opus**: planning, architecture, and large work. Large means a new module, a change to more than three files, or a change to the data model or security.
-- **Sonnet**: smaller work, such as a small fix, a test, a docs edit, or a change to one to three files with a clear plan.
-- If a small task becomes large, stop and plan it with Opus.
+- **Opus**: planning, design, security, or changes across several parts of the project.
+- **Sonnet**: one clear task from `ROADMAP.md`, with tests, or a smaller edit.
+- If Sonnet gets stuck, or the task becomes large, move to Opus.
 - If you run on the wrong model for the task, tell the owner before you start.
 
 ## Commands
