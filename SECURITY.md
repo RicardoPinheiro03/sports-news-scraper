@@ -11,7 +11,7 @@ This is a personal project, so there is no fixed reply time. Only the latest ver
 
 - The owner's computer, which runs the scraper.
 - Secrets, such as tokens and passwords.
-- The local database.
+- The local database and the article storage.
 - The news sites. The scraper must not harm them.
 
 ## Main risks

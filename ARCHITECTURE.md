@@ -156,20 +156,21 @@ Refined version, proposed by Claude and still under discussion:
  |     news from SAPO        |
  |  5. save the clean news   |
  +---------------------------+
-    |                   |
-    | first             | then
-    v                   v
- [ PostgreSQL ]      [ Redis ]
-    |                   |
-    +---------+---------+
-              v
-        [ PWA backend ]
+    |                 |               |
+    | 1. text         | 2. row        | 3. copy
+    v                 v               v
+ [ article ]     [ PostgreSQL ]    [ Redis ]
+ [ storage ]     [ + pointers ]       |
+    |                 |               |
+    +-----------------+---------------+
+                      v
+               [ PWA backend ]
 ```
 
 #### How the middleware calls the normalizer
 
 - They use gRPC. One shared `.proto` file describes the messages for Go and Scala.
-- The middleware saves the raw news in PostgreSQL before the call. If the normalizer is down, no news is lost.
+- The middleware saves the raw text in the article storage, and the row in PostgreSQL, before the call. If the normalizer is down, no news is lost.
 - Every call has a time limit. After a failed call, the news stays marked as "not cleaned", and the middleware tries again later.
 - RabbitMQ is only between the scrapers and the middleware.
 
@@ -195,14 +196,32 @@ Serves as a cache. Users should access Redis in order to not fustigate the datab
 
 Should be a intersection between the middleware and the PWA. Should hold the data about everything news articles, either raw or cleaned. PostgreSQL.
 
-How the article text is stored:
+PostgreSQL has one row per article: source, link, title, tags, times, and pointers to the text. It does not hold the text itself.
 
-- PostgreSQL keeps two versions of each free article: the raw text, as the scraper read it, and the clean text, which the PWA shows.
-- "Raw" is only the article part of the page, not the full page. No images.
-- The raw text lets us clean an article again when the normalizer improves, without a new request to the newspaper.
-- Proposed: delete the raw text after 30 days and keep the clean text.
-- A premium article has a title and a link, and no text.
-- Redis holds only a copy of recent news. PostgreSQL is the only place where the text is safe.
+#### Article storage
+
+The article text is kept in an S3-like storage (object storage), not in PostgreSQL.
+
+```text
+ articles/
+   abola/
+     raw/<hash>
+     clean/<hash>
+   record/
+     raw/<hash>
+     clean/<hash>
+```
+
+- Each website has its own folder, SAPO too, with one object per article text.
+- The hash is made from the text. The row in PostgreSQL has two columns, `raw_text_key` and `clean_text_key`, which point to the objects.
+- The same text always gives the same hash. A new raw hash means that the newspaper changed the article.
+- Order: save the object first, then the row. A row then never points to a missing text.
+- "Raw" is only the article part of the page, not the full page. No images. It lets us clean an article again without a new request to the newspaper.
+- Proposed: after 30 days, delete the raw text and empty its pointer. Keep the clean text.
+- Proposed: use Garage for the storage. It is small and can run in one container. MinIO, the usual choice, has had no updates since its archive in February 2026.
+- A premium article has a title and a link. Its two pointers are empty.
+- Search in PostgreSQL works on titles, source, tags and dates. Search inside the article text needs an extra index, which is a later decision.
+- The storage is private. Only the middleware writes to it, and only the PWA backend reads from it for users.
 
 ### PWA
 
@@ -221,7 +240,8 @@ These parts describe the first design (command line and SQLite). They are not up
 | `source` | text | Adapter name |
 | `url` | text | Canonical URL, unique |
 | `title` | text | Original Portuguese text |
-| `content` | text or null | Clean text of a free article. Null for a premium article |
+| `raw_text_key` | text or null | Points to the raw text in the article storage. Null for a premium article |
+| `clean_text_key` | text or null | Points to the clean text. Null for a premium article, or when it is not cleaned yet |
 | `section` | text or null | For example, football |
 | `is_premium` | true, false or null | Null when the source does not show it |
 | `published_at` | UTC time or null | Null when the source has no time |
