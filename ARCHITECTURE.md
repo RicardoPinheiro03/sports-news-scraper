@@ -80,6 +80,7 @@ Refined version, which we build:
 #### Tags and the club map
 
 - A tag is a club. It comes from the page where the scraper found the article, not from words in the title.
+- The club map is a file that is mounted into the container, so a new club needs no new image. The first version has the 18 Primeira Liga clubs.
 - The club map lists, for each website, the club and the address of its news page. Apart from the list of latest news, the scraper visits only these pages and the pages of new free articles.
 - An article on two club pages, such as a derby, is one article with two tags.
 - A page in the map must always have news. If the scraper finds none, it reports an error, because the address or the layout has changed.
@@ -340,7 +341,7 @@ One repository, with one folder per app. A folder is created when its first task
 
 ## Data model
 
-All tables are in PostgreSQL. The article text is in the article storage.
+All tables are in PostgreSQL. The article text is in the article storage. The exact tables, the JSON formats and the Redis keys are in `contracts/storage/`.
 
 ```text
  clubs ----< article_clubs >---- articles ----< article_links
@@ -386,7 +387,7 @@ When a newspaper changes an article, we keep only the newest version:
 - If the raw hash is the same as before, nothing else happens.
 - The row points only to the new text, and the PWA shows only that. The old text stays in the article storage until we decide the retention policy.
 
-Clean address: lowercase host, no fragment, no tracking parameters (`utm_*`, `fbclid`, `gclid`).
+Clean address: the `www` host in small letters, no fragment, no slash at the end, no tracking parameters (`utm_*`, `fbclid`, `gclid`, `ref`).
 
 ## Failure rules
 
@@ -400,6 +401,9 @@ The main idea: one broken part must not lose news or stop the other parts.
 - Blocked (401, 403 or a CAPTCHA): stop checking this website for 24 hours, then send one request. If it is still blocked, wait 24 hours again. Do not try to get around the block.
 - `robots.txt` can't be read: skip this check and try again at the next one.
 - A page has no news, or a free article has no text: report an error. The layout has probably changed.
+- Two pages in a row do not answer: stop this check, and check less often.
+- One page keeps failing: after 3 tries, wait 24 hours before the next one. After 3 tries without an answer, wait 1 hour. The other pages continue. If all club pages fail together, only check less often.
+- One page is blocked two times, but the others work: continue with the others, and try this one again after 7 days.
 
 **Our own parts**
 

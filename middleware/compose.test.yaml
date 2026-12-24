@@ -1,0 +1,60 @@
+# The services for the tests. The passwords here are for tests only.
+name: middleware-test
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+    ports: ["127.0.0.1:55432:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      # The address 127.0.0.1 is not open during the first setup, so this waits for the real start.
+      test: pg_isready -h 127.0.0.1 -U test
+      interval: 1s
+      retries: 60
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    ports: ["127.0.0.1:55672:5672"]
+    healthcheck:
+      test: rabbitmq-diagnostics -q check_port_connectivity
+      interval: 3s
+      timeout: 10s
+      retries: 40
+  redis:
+    image: redis:8-alpine
+    command: redis-server --databases 64
+    ports: ["127.0.0.1:56379:6379"]
+    healthcheck:
+      test: redis-cli ping
+      interval: 1s
+      retries: 60
+  garage:
+    image: dxflrs/garage:v2.6.0
+    command: /garage server --single-node --default-bucket
+    environment:
+      GARAGE_DEFAULT_BUCKET: articles
+      GARAGE_DEFAULT_ACCESS_KEY: GK000000000000000000000001
+      GARAGE_DEFAULT_SECRET_KEY: "0000000000000000000000000000000000000000000000000000000000000001"
+    ports: ["127.0.0.1:53900:3900"]
+    configs:
+      - source: garage
+        target: /etc/garage.toml
+    tmpfs: [/data]
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 1s
+      retries: 60
+configs:
+  garage:
+    content: |
+      metadata_dir = "/data/meta"
+      data_dir = "/data/data"
+      db_engine = "sqlite"
+      replication_factor = 1
+      rpc_bind_addr = "0.0.0.0:3901"
+      rpc_public_addr = "127.0.0.1:3901"
+      rpc_secret = "0000000000000000000000000000000000000000000000000000000000000001"
+      [s3_api]
+      s3_region = "garage"
+      api_bind_addr = "0.0.0.0:3900"

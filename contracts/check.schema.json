@@ -1,0 +1,53 @@
+{
+  "description": "The result of one check of a website.",
+  "properties": {
+    "website": {
+      "title": "Website",
+      "type": "string"
+    },
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    },
+    "ended_at": {
+      "format": "date-time",
+      "title": "Ended At",
+      "type": "string"
+    },
+    "found": {
+      "default": 0,
+      "title": "Found",
+      "type": "integer"
+    },
+    "new": {
+      "default": 0,
+      "title": "New",
+      "type": "integer"
+    },
+    "failed": {
+      "default": 0,
+      "title": "Failed",
+      "type": "integer"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Error"
+    }
+  },
+  "required": [
+    "website",
+    "started_at",
+    "ended_at"
+  ],
+  "title": "CheckReport",
+  "type": "object"
+}
