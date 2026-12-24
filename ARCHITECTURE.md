@@ -91,7 +91,7 @@ The scraper stays far below the limits of each website, so it does not need a pr
 - **Light check:** at each check, read only the website's list of latest news. Visit a club page only when that list shows something new.
 - **Ask for changes only:** use `ETag` and `Last-Modified` when the website supports them.
 - **Flexible heartbeat:** check less often at night. After a "too many requests" answer (429), wait and check less often, then return slowly to the normal speed.
-- **Blocked:** stop this scraper and report it. The other scrapers continue, and the PWA shows the saved news with the time of the last update.
+- **Blocked:** stop checking this website and try one request per day. The other scrapers continue, and the PWA shows the saved news with the time of the last update.
 
 #### Alternative source
 
@@ -384,7 +384,7 @@ Proposed by Claude and still under discussion. The main idea: one broken part mu
 - Wait at most 10 seconds for an answer.
 - Try again at most 3 times after a timeout or a server error (5xx), and wait longer each time.
 - "Too many requests" (429): wait as long as the website asks (`Retry-After`), then check less often.
-- Blocked (401, 403 or a CAPTCHA): stop this scraper and report it. Do not try to get around it.
+- Blocked (401, 403 or a CAPTCHA): stop checking this website for 24 hours, then send one request. If it is still blocked, wait 24 hours again. Do not try to get around the block.
 - `robots.txt` can't be read: skip this check and try again at the next one.
 - A page has no news, or a free article has no text: report an error. The layout has probably changed.
 
@@ -405,19 +405,37 @@ Proposed by Claude and still under discussion. The main idea: one broken part mu
 - The same message can arrive twice. The duplicate check makes this safe.
 - PostgreSQL and the article storage need backups. Redis does not.
 
-## From the first draft, to review
+**No news is lost between two steps**
 
-These parts describe the first design (command line and SQLite). They are not updated to the new design yet.
+- The scraper marks a link as seen only after RabbitMQ confirms the message. If sending fails, the next check sends it again.
+- After a restart, the scraper reads the list of latest news and all club pages once, to find what it missed.
+- The middleware confirms a message to RabbitMQ only after the text and the row are saved.
+- If the middleware stops after saving but before it updates Redis, it repairs Redis at the next start.
+- Two copies of one article can't be saved at the same moment, because the address is unique in the database.
 
-### Decisions
+**How we prove it**
+
+- Each row in the table above has a test: stop that part, start it again, and check that no news is lost or saved twice.
+
+**On hold:** observability (alerts, a status page, dashboards). Until then, errors go to the logs and to the `checks` table.
+
+## Decisions
 
 | ID | Decision | Reason | Change it when |
 |---|---|---|---|
-| D1 | Python with `uv` | Matches the owner's skills and the repo `.gitignore` | No plan to change |
-| D2 | `httpx` and `selectolax` | Small and enough for static pages | A source needs JavaScript |
-| D3 | SQLite | One writer and small data | Several writers, or a hosted API |
-| D4 | No queue | A few hundred rows per run do not load a database | Measured write delays or many workers |
-| D5 | No Redis cache | There are no web clients to serve | A public API has measured slow reads |
-| D6 | External scheduler | The app stays simple and easy to test | Runs must react to events |
-| D7 | Metadata, and the full text of free articles. No images | The owner wants to read free articles in the PWA | The legal check says otherwise |
-| D8 | Command line first, then a PWA, then an Android app | Prove that collecting works before building screens | Version 1 runs for seven days without manual repair |
+| D1 | Build all parts from the start | The owner wants to learn each tool, and to have a real product | One part blocks the others for too long |
+| D2 | Scraper in Python with `uv`, `httpx` and `lxml` | Good for data work, and `lxml` supports XPath | A website needs JavaScript |
+| D3 | One always-on scraper container per website | One broken website does not stop the others | No plan to change |
+| D4 | One light check every 5 minutes, no proxy | Close to real time, and gentle to the websites | We have measured how the websites react. A shorter time is wanted |
+| D5 | SAPO as the backup source | It has news from the same newspapers | Its `robots.txt` does not allow our scraper |
+| D6 | RabbitMQ between the scrapers and the middleware | News waits there when the middleware stops | No plan to change |
+| D7 | Middleware in Go. It removes duplicates and is the only writer | One place decides what is saved | No plan to change |
+| D8 | Normalizer in Scala, called with gRPC | It only cleans text and needs no database | Calls become a bottleneck |
+| D9 | PostgreSQL for the articles, S3-like storage for the text | Small rows, and a pointer to each text | Search inside the text is needed |
+| D10 | Redis for recent news and live messages | Fast reads, and news without a refresh | No plan to change |
+| D11 | Full text of free articles, titles only for premium. No images | The owner wants to read free articles in the app | The legal check says otherwise |
+| D12 | Keep only the newest version of an article | Shows the article as it is on the newspaper's website | Old versions are needed |
+| D13 | PWA backend in Java with Spring Boot, frontend in React | One versioned API for the PWA and a later Android app | No plan to change |
+| D14 | Keycloak with Google or password, always 2FA, no sign-up | Our code never handles passwords | The app becomes public |
+
+Still open: the storage tool (Garage is proposed), how long to keep the raw text (30 days is proposed), a check interval under 5 minutes, and where the system runs.
