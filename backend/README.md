@@ -25,7 +25,8 @@ The API that gives the news to the PWA and, later, to the Android app. It only r
 | What stops | What the user sees |
 |---|---|
 | Redis with the news | The same news, from PostgreSQL. No live news |
-| PostgreSQL or the article storage | The recent news from Redis. Older news gives 503 |
+| PostgreSQL | The recent news of all clubs or of one club, from Redis. Older news, the other filters and the lists of clubs and websites give 503 |
+| Article storage | Everything, but the text of an older article gives 503 |
 | Keycloak | Users who are signed in continue. Nobody new can sign in |
 | Session Redis | 503 for everyone who uses the browser |
 

@@ -17,10 +17,11 @@ import tools.jackson.databind.json.JsonMapper;
 class LiveStreamTest {
 
   private final MovableClock clock = new MovableClock();
+  private volatile boolean signedIn = true;
 
   private LiveStream stream(Duration heartbeat, int queueSize) {
     var settings = new LiveSettings(heartbeat, Duration.ofMinutes(30), 1, 1, queueSize);
-    return new LiveStream("ana", settings, clock, new JsonMapper());
+    return new LiveStream("ana", () -> signedIn, settings, clock, new JsonMapper());
   }
 
   @Test
@@ -110,5 +111,17 @@ class LiveStreamTest {
     ender.join();
 
     assertThat(out.toString(StandardCharsets.UTF_8)).contains("{\"id\":1}", "{\"id\":2}");
+  }
+
+  @Test
+  void endsWithoutTheWaitingEventsAfterTheSignOut() throws Exception {
+    LiveStream stream = stream(Duration.ofMillis(1), 1);
+    stream.add(new Event.Removed(1));
+    signedIn = false;
+    var out = new ByteArrayOutputStream();
+
+    stream.writeTo(out);
+
+    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("event: ready\ndata: {}\n\n");
   }
 }

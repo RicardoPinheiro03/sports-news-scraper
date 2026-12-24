@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.security.authorization.AuthorizationDecision;
@@ -26,16 +27,20 @@ import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
 import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
+import org.springframework.security.oauth2.client.oidc.authentication.OidcIdTokenDecoderFactory;
+import org.springframework.security.oauth2.client.oidc.authentication.OidcIdTokenValidator;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.converter.ClaimTypeConverter;
 import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtAudienceValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtDecoderFactory;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.JwtValidators;
@@ -244,17 +249,10 @@ class SecurityConfiguration {
   /** Like the default of Spring Security, but with a time limit. */
   @Bean
   OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokenClient() {
-    var requests =
-        new JdkClientHttpRequestFactory(
-            HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(KEYCLOAK_TIMEOUT)
-                .build());
-    requests.setReadTimeout(KEYCLOAK_TIMEOUT);
     var client = new RestClientAuthorizationCodeTokenResponseClient();
     client.setRestClient(
         RestClient.builder()
-            .requestFactory(requests)
+            .requestFactory(keycloakRequests())
             .configureMessageConverters(converters ->
                 converters
                     .addCustomConverter(new FormHttpMessageConverter())
@@ -263,14 +261,43 @@ class SecurityConfiguration {
     return client;
   }
 
+  /** Checks the ID token like the default of Spring Security, but with a time limit. */
+  @Bean
+  JwtDecoderFactory<ClientRegistration> idTokens(ClientRegistrationRepository clients) {
+    ClientRegistration client = clients.findByRegistrationId(REGISTRATION_ID);
+    NimbusJwtDecoder decoder = decoder(client.getProviderDetails().getJwkSetUri());
+    decoder.setJwtValidator(
+        JwtValidators.createDefaultWithValidators(List.of(new OidcIdTokenValidator(client))));
+    decoder.setClaimSetConverter(
+        new ClaimTypeConverter(OidcIdTokenDecoderFactory.createDefaultClaimTypeConverters()));
+    return registration -> decoder;
+  }
+
+  // Spring Security still needs a RestTemplate here, and has no way to give it a RestClient.
+  @SuppressWarnings("removal")
+  private static NimbusJwtDecoder decoder(String keysAddress) {
+    return NimbusJwtDecoder.withJwkSetUri(keysAddress)
+        .jwsAlgorithm(SignatureAlgorithm.RS256)
+        .restOperations(new org.springframework.web.client.RestTemplate(keycloakRequests()))
+        .build();
+  }
+
+  private static ClientHttpRequestFactory keycloakRequests() {
+    var requests =
+        new JdkClientHttpRequestFactory(
+            HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(KEYCLOAK_TIMEOUT)
+                .build());
+    requests.setReadTimeout(KEYCLOAK_TIMEOUT);
+    return requests;
+  }
+
   @Bean
   JwtDecoder accessTokens(SecurityProperties properties) {
     JwtTimestampValidator times = new JwtTimestampValidator();
     times.setAllowEmptyExpiryClaim(false);
-    NimbusJwtDecoder decoder =
-        NimbusJwtDecoder.withJwkSetUri(keysAddress(properties.keycloak()))
-            .jwsAlgorithm(SignatureAlgorithm.RS256)
-            .build();
+    NimbusJwtDecoder decoder = decoder(keysAddress(properties.keycloak()));
     decoder.setJwtValidator(
         JwtValidators.createDefaultWithValidators(
             List.of(

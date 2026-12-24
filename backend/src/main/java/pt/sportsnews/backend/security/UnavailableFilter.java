@@ -14,7 +14,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Answers 503 when the sign-in can't be checked, because the session Redis or the Keycloak keys
- * can't be read.
+ * can't be read. It also ignores that a session has ended while an answer was sent, such as a live
+ * stream after a sign-out.
  */
 @Component
 @Order(SessionRepositoryFilter.DEFAULT_ORDER - 1)
@@ -26,6 +27,11 @@ class UnavailableFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     try {
       chain.doFilter(request, response);
+    } catch (IllegalStateException e) {
+      // Spring Session has no own exception for this.
+      if (!response.isCommitted() || !"Session was invalidated".equals(e.getMessage())) {
+        throw e;
+      }
     } catch (DataAccessException | AuthenticationServiceException e) {
       if (response.isCommitted()) {
         throw e;

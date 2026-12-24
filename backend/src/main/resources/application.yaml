@@ -103,8 +103,9 @@ app:
     secret-key: ${STORAGE_SECRET_KEY:}
     max-object-size: 2MB
   links:
-    # Links to other websites are never shown. Subdomains are allowed too.
-    allowed-hosts: abola.pt, record.pt, ojogo.pt, sapo.pt
+    # Links to other websites are never shown. Subdomains are allowed too, so sapo.pt alone would
+    # also allow the public blogs there.
+    allowed-hosts: abola.pt, record.pt, ojogo.pt, desporto.sapo.pt
   # The leagues that work as a filter. The club ids are the tags of the scraper.
   leagues:
     - id: primeira-liga

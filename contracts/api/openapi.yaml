@@ -49,7 +49,7 @@ paths:
           schema: { type: string, minLength: 1, maxLength: 100 }
         - name: q
           in: query
-          description: Words to find in the title. Capital letters and accents make no difference. All words must be in the title.
+          description: Words to find in the title. Capital letters and accents make no difference. All words must be in the title, and each needs a letter or a number.
           schema: { type: string, minLength: 2, maxLength: 100 }
         - name: from
           in: query
@@ -110,7 +110,7 @@ paths:
 
         Ignore an event that you do not know.
 
-        The server ends the stream after 30 minutes. `EventSource` then connects again by itself.
+        The server ends the stream after 30 minutes, or after a sign-out. `EventSource` then connects again by itself.
       responses:
         '200':
           description: The stream.

@@ -106,6 +106,8 @@ class NewsControllerTest extends ApiTest {
         "newspaper=A%0ABola",
         "q=a",
         "q=%20%20%20",
+        "q=%CC%81%CC%81",
+        "q=golo%20%CC%81",
         "q=golo%09luz",
         "q=golo%7F",
         "from=2026-01-31",
@@ -166,7 +168,7 @@ class NewsControllerTest extends ApiTest {
   @Test
   void checksTheLongestTexts() {
     // An emoji is one character for the contract, but two in Java.
-    String longest = URLEncoder.encode("⚽".repeat(99) + "🥅", StandardCharsets.UTF_8);
+    String longest = URLEncoder.encode("a" + "⚽".repeat(99), StandardCharsets.UTF_8);
 
     for (String name : List.of("q", "newspaper")) {
       assertThat(get(LIST + "?" + name + "=" + longest).statusCode()).isEqualTo(200);

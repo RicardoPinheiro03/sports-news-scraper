@@ -1,6 +1,8 @@
 package pt.sportsnews.backend.web;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.security.Principal;
 import java.time.Clock;
@@ -9,11 +11,14 @@ import java.util.List;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.session.SessionRepository;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -36,27 +41,45 @@ class LiveController implements SmartLifecycle {
   private final LiveSettings settings;
   private final Clock clock;
   private final JsonMapper json;
+  private final ObjectProvider<SessionRepository<?>> sessions;
 
   // Both are guarded by "streams".
   private final Set<LiveStream> streams = new HashSet<>();
   private boolean running;
 
-  LiveController(LiveNews news, LiveSettings settings, Clock clock, JsonMapper json) {
+  LiveController(
+      LiveNews news,
+      LiveSettings settings,
+      Clock clock,
+      JsonMapper json,
+      ObjectProvider<SessionRepository<?>> sessions) {
     this.news = news;
     this.settings = settings;
     this.clock = clock;
     this.json = json;
+    this.sessions = sessions;
   }
 
   @GetMapping("/api/v1/articles/live")
-  void live(HttpMethod method, Principal principal, HttpServletResponse response)
+  void live(
+      HttpMethod method,
+      Principal principal,
+      HttpServletRequest request,
+      HttpServletResponse response)
       throws HttpRequestMethodNotSupportedException {
     // Spring also sends HEAD here, and that answer would stay open without any content.
     if (method != HttpMethod.GET) {
       throw new HttpRequestMethodNotSupportedException(method.name(), List.of("GET"));
     }
+    HttpSession session = request.getSession(false);
+    String sessionId = session == null ? null : session.getId();
     var stream =
-        new LiveStream(principal == null ? "" : principal.getName(), settings, clock, json);
+        new LiveStream(
+            principal == null ? "" : principal.getName(),
+            () -> hasSession(sessionId),
+            settings,
+            clock,
+            json);
     open(stream);
     try {
       // Subscribe before "ready", so that no event is lost between the two.
@@ -70,6 +93,21 @@ class LiveController implements SmartLifecycle {
       synchronized (streams) {
         streams.remove(stream);
       }
+    }
+  }
+
+  /** False after a sign-out, also when another copy of the backend did it. */
+  private boolean hasSession(String id) {
+    SessionRepository<?> repository = sessions.getIfAvailable();
+    if (id == null || repository == null) {
+      // An app with a token has no session.
+      return true;
+    }
+    try {
+      return repository.findById(id) != null;
+    } catch (DataAccessException e) {
+      log.warn("A live stream goes on, because the sessions can't be read");
+      return true;
     }
   }
 

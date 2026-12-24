@@ -27,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.http.HttpMethod;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.TestPropertySource;
 import pt.sportsnews.backend.news.FakeLiveNews;
 import pt.sportsnews.backend.news.LiveNews.Event;
@@ -246,7 +247,8 @@ class LiveControllerTest extends ApiTest {
       assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(10));
       assertThat(client.event()).as("a clean end").isNull();
       assertThat(liveController.isRunning()).isFalse();
-      assertThatThrownBy(() -> liveController.live(HttpMethod.GET, null, null))
+      assertThatThrownBy(
+              () -> liveController.live(HttpMethod.GET, null, new MockHttpServletRequest(), null))
           .isInstanceOf(ApiException.class)
           .hasMessageContaining("stopping");
     }

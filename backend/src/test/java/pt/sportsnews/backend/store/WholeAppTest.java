@@ -19,8 +19,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -167,6 +170,16 @@ class WholeAppTest {
   }
 
   @Test
+  void aPublicBlogIsNoNewspaper() {
+    TestStores.saveInDatabase(
+        article(3, 1).withUrl("https://someone.blogs.sapo.pt/x"),
+        article(4, 2).withUrl("https://desporto.sapo.pt/x"));
+    signIn();
+    assertThat(ids(Contract.check("GET", ARTICLES, browser.get(url(ARTICLES)))))
+        .containsExactly(4L);
+  }
+
+  @Test
   void errorsKeepTheirStatusBehindTheSignIn() {
     signIn();
     assertThat(browser.get(url(ARTICLES + "/99")).statusCode()).isEqualTo(404);
@@ -200,6 +213,33 @@ class WholeAppTest {
       JsonNode article =
           Contract.checkSchema("ArticleSummary", lines.readLine().substring("data: ".length()));
       assertThat(article.get("id").longValue()).isEqualTo(7);
+    } finally {
+      client.shutdownNow();
+    }
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void aSignOutEndsTheLiveStream(CapturedOutput log) throws Exception {
+    signIn();
+    HttpClient client = HttpClient.newHttpClient();
+    try {
+      var answer =
+          client.send(
+              HttpRequest.newBuilder(URI.create(url(ARTICLES + "/live")))
+                  .header("Cookie", "__Host-SESSION=" + browser.cookie(url("/"), "__Host-SESSION"))
+                  .build(),
+              BodyHandlers.ofInputStream());
+      var lines = new BufferedReader(new InputStreamReader(answer.body(), StandardCharsets.UTF_8));
+      assertThat(lines.readLine()).isEqualTo("event: ready");
+
+      browser.get(url("/api/v1/me"));
+      browser.post(url("/api/v1/sign-out"), "X-XSRF-TOKEN", browser.cookie(url("/"), "XSRF-TOKEN"));
+      TestStores.saveInDatabase(article(8, 1, "sporting"));
+      TestStores.MIDDLEWARE.convertAndSend(RedisLiveNews.CHANNEL, "{\"type\":\"new\",\"id\":8}");
+
+      assertThat(lines.lines()).noneMatch(line -> line.contains("event: new"));
+      assertThat(log.getAll()).doesNotContain("Session was invalidated");
     } finally {
       client.shutdownNow();
     }

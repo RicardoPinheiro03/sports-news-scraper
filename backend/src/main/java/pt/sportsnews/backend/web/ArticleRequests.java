@@ -165,10 +165,15 @@ class ArticleRequests {
       return List.of();
     }
     List<String> words = WHITE_SPACE.splitAsStream(text).filter(word -> !word.isEmpty()).toList();
-    if (words.isEmpty()) {
-      throw ApiException.badRequest("q must have at least one word.");
+    // An accent alone would be an empty word for the database, which is in every title.
+    if (words.isEmpty() || !words.stream().allMatch(ArticleRequests::hasLetterOrNumber)) {
+      throw ApiException.badRequest("Each word of q must have a letter or a number.");
     }
     return words;
+  }
+
+  private static boolean hasLetterOrNumber(String word) {
+    return word.codePoints().anyMatch(Character::isLetterOrDigit);
   }
 
   private static Instant time(String name, String value) {
