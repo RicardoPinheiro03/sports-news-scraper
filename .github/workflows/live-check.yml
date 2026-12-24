@@ -1,0 +1,50 @@
+name: Live check
+
+# Sends real requests to the newspapers, so it never runs by itself. Start it by hand,
+# or add the label "live-check" to a pull request.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency: live-check
+
+jobs:
+  scrape:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'live-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        website: [abola, record]
+    defaults:
+      run:
+        working-directory: scraper
+    env:
+      WEBSITE: ${{ matrix.website }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pipx install uv
+      - run: uv sync --locked --no-dev
+      - name: Check the website once
+        run: uv run --no-dev sports-news check "$WEBSITE" > "$RUNNER_TEMP/articles.jsonl"
+      # This repo is public, and so are its logs. Never print or upload titles or article text.
+      - name: Print the result
+        if: always()
+        run: |
+          {
+            echo "## $WEBSITE: $(wc -l < "$RUNNER_TEMP/articles.jsonl") articles"
+            echo
+            echo "| Link | Published (UTC) | Section | Type | Letters in title | Letters in text |"
+            echo "|---|---|---|---|---|---|"
+            jq -r '"| \(.url) | \(.published_at // "?") | \(.section // "?") | \(
+              if .is_premium == null then "unknown" elif .is_premium then "premium" else "free" end
+              ) | \(.title_raw | length) | \(.content_raw // "" | gsub("<[^>]*>"; "") | length) |"' \
+              "$RUNNER_TEMP/articles.jsonl"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
