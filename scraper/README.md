@@ -27,7 +27,7 @@ uv run sports-news check abola   # one check of the website
 uv run sports-news run abola     # check again every 5 minutes, slower at night
 uv run sports-news pages abola   # count the articles on each club page
 uv run sports-news layout abola  # show where links and text are, to fix the XPath rules
-uv run sports-news health        # exit code 0 if the running scraper is fine, else 1
+uv run python -m sports_news.health  # exit code 0 if the running scraper is fine, else 1
 ```
 
 Without `SPORTS_NEWS_RABBITMQ_URL`, `sports-news check` prints each new article as one line of
@@ -74,7 +74,7 @@ docker compose down            # stop, and keep the messages of RabbitMQ
 |---|---|---|
 | `SPORTS_NEWS_CLUBS` | The club map file | `config/clubs.toml`, in Docker `/config/clubs.toml` |
 | `SPORTS_NEWS_RABBITMQ_URL` | Address of RabbitMQ, with user and password | None: print JSON lines |
-| `SPORTS_NEWS_HEALTH_FILE` | File that `run` writes and `health` reads | `/tmp/sports-news-health` |
+| `SPORTS_NEWS_HEALTH_FILE` | File that `run` writes and the health check reads | `/tmp/sports-news-health` |
 
 ## Checks
 

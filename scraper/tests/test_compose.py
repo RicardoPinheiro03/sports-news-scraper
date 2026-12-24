@@ -49,7 +49,7 @@ def test_scraper_service_is_locked_down(services: dict[str, Any], website: str) 
     assert int(service["mem_limit"]) == 128 * 1024 * 1024
     assert service["cpus"] == 0.5
     assert service["restart"] == "unless-stopped"
-    assert service["healthcheck"]["test"] == ["CMD", "sports-news", "health"]
+    assert service["healthcheck"]["test"] == ["CMD", "python", "-m", "sports_news.health"]
     assert set(service["logging"]["options"]) == {"max-size", "max-file"}
     (volume,) = service["volumes"]
     assert (volume["target"], volume["read_only"]) == ("/config", True)

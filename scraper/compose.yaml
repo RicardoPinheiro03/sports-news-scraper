@@ -31,7 +31,7 @@ x-scraper: &scraper
   cpus: 0.5
   restart: unless-stopped
   healthcheck:
-    test: ["CMD", "sports-news", "health"]
+    test: ["CMD", "python", "-m", "sports_news.health"]
     interval: 60s
     timeout: 10s
     retries: 3

@@ -1,17 +1,20 @@
 """Tells Docker or Kubernetes that the scraper still works.
 
-The run loop writes "I am fine until <time>" to a small file. `sports-news health` reads it.
+While `sports-news run` waits, it writes "I am fine until <time>" to a small file.
+`python -m sports_news.health` reads it. It is not a part of `sports-news`, because that loads all
+libraries, and this check runs every minute.
 """
 
 import contextlib
 import logging
 import os
+import sys
 import tempfile
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sports_news.clock import Clock
+from sports_news.clock import Clock, SystemClock
 
 PATH_VARIABLE = "SPORTS_NEWS_HEALTH_FILE"
 DEFAULT_PATH = "/tmp/sports-news-health"  # noqa: S108 - the only writable folder in the container
@@ -60,3 +63,29 @@ class HealthFile:
         finally:
             with contextlib.suppress(OSError):
                 os.unlink(name)  # It is still there only after a problem.
+
+
+class HealthClock:
+    """A clock that says "all is well" before each wait. A scraper that hangs becomes unhealthy."""
+
+    def __init__(self, clock: Clock, health: HealthFile) -> None:
+        self._clock = clock
+        self._health = health
+
+    def now(self) -> datetime:
+        return self._clock.now()
+
+    def monotonic(self) -> float:
+        return self._clock.monotonic()
+
+    def sleep(self, seconds: float) -> None:
+        self._health.beat(seconds)
+        self._clock.sleep(seconds)
+
+
+def main() -> int:
+    return 0 if HealthFile(health_path(os.environ), SystemClock()).is_healthy() else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

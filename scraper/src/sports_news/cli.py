@@ -11,10 +11,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
 
-from sports_news.clock import SystemClock
+from sports_news.clock import Clock, SystemClock
 from sports_news.clubs import ClubMap
-from sports_news.errors import FetchError, ScraperError
+from sports_news.errors import ClubMapError, FetchError, ScraperError
 from sports_news.fetcher import MIN_PAUSE, Fetcher, new_client
+from sports_news.health import HealthClock, HealthFile, health_path
 from sports_news.layout import describe_links, describe_text
 from sports_news.parser import parse_list
 from sports_news.publisher import JsonLinesPublisher, Publisher
@@ -41,6 +42,9 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path(os.environ.get("SPORTS_NEWS_CLUBS", "config/clubs.toml")),
         help="the club map file, default: %(default)s",
+    )
+    parser.add_argument(
+        "--club", help="with layout: describe the page of this club, not the latest news"
     )
     parser.add_argument(
         "--interval",
@@ -71,9 +75,9 @@ def _publisher(command: str) -> Iterator[Publisher]:
         publisher.close()
 
 
-def _print_layout(source: Source, fetcher: Fetcher) -> None:
-    """Describe the page with the latest news and its first two articles."""
-    page = fetcher.get(source.latest)
+def _print_layout(source: Source, url: str, fetcher: Fetcher) -> None:
+    """Describe a page with news and its first two articles."""
+    page = fetcher.get(url)
     if page is None:
         raise FetchError("the website answered 304 to a normal request")
     print(page.url, *describe_links(source, page), sep="\n")
@@ -107,15 +111,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     # Python ignores this signal as the first process of a container. Docker then waits 10 seconds.
     signal.signal(signal.SIGTERM, _stop)
-    clock = SystemClock()
+    clock: Clock = SystemClock()
+    if args.command == "run":
+        health = HealthFile(health_path(os.environ), clock)
+        health.beat(0)
+        clock = HealthClock(clock, health)
     try:
         source = get_source(args.website)
         club_map = ClubMap(args.clubs, source)
-        club_map.read()  # Show a mistake in the file now, not after the first check.
+        clubs = club_map.read()  # Show a mistake in the file now, not after the first check.
         with _publisher(args.command) as publisher, new_client() as client:
             fetcher = Fetcher(source, client, clock, args.pause)
             if args.command == "layout":
-                _print_layout(source, fetcher)
+                if args.club and args.club not in clubs:
+                    raise ClubMapError(f"{args.club} is not in the club map")
+                _print_layout(source, clubs.get(args.club, source.latest), fetcher)
                 return 0
             scraper = Scraper(source, club_map.read, fetcher, publisher, clock, args.interval)
             if args.command == "pages":

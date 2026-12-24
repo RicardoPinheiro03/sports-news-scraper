@@ -3,7 +3,16 @@ from pathlib import Path
 
 import pytest
 
-from sports_news.health import DEFAULT_PATH, GRACE, HealthFile, health_path
+from sports_news.clock import SystemClock
+from sports_news.health import (
+    DEFAULT_PATH,
+    GRACE,
+    PATH_VARIABLE,
+    HealthClock,
+    HealthFile,
+    health_path,
+    main,
+)
 from tests.conftest import FakeClock
 
 
@@ -88,3 +97,21 @@ def test_impossible_wait_does_not_stop_the_scraper(
 )
 def test_health_path(environ: dict[str, str], expected: str) -> None:
     assert health_path(environ) == Path(expected)
+
+
+def test_a_day_of_waiting_is_healthy_but_a_hanging_scraper_is_not(
+    path: Path, clock: FakeClock
+) -> None:
+    health = HealthFile(path, clock)
+    HealthClock(clock, health).sleep(24 * 3600)
+    assert clock.sleeps == [24 * 3600]
+    assert health.is_healthy()
+    clock.passed += 3600
+    assert not health.is_healthy()
+
+
+def test_the_command_reads_the_file(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(PATH_VARIABLE, str(path))
+    assert main() == 1
+    HealthFile(path, SystemClock()).beat(0)
+    assert main() == 0
