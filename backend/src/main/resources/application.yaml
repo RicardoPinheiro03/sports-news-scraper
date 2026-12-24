@@ -6,8 +6,43 @@ spring:
       enabled: true
   main:
     banner-mode: "off"
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/news}
+    username: ${DATABASE_USER:news_reader}
+    password: ${DATABASE_PASSWORD:}
+    hikari:
+      read-only: true
+      connection-timeout: 3000
+      validation-timeout: 2000
+      # Start also when the database is down.
+      initialization-fail-timeout: -1
+      data-source-properties:
+        readOnlyMode: always
+        # Seconds. The socket time is for a database that stops to answer.
+        connectTimeout: 3
+        socketTimeout: 8
+  jdbc:
+    template:
+      query-timeout: 5s
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
 
 server:
   shutdown: graceful
   # The frontend's web server passes on the original address.
   forward-headers-strategy: framework
+
+app:
+  storage:
+    endpoint: ${STORAGE_ENDPOINT:http://localhost:3900}
+    region: ${STORAGE_REGION:garage}
+    bucket: ${STORAGE_BUCKET:articles}
+    access-key: ${STORAGE_ACCESS_KEY:}
+    secret-key: ${STORAGE_SECRET_KEY:}
+    max-object-size: 2MB
+  links:
+    # Links to other websites are never shown. Subdomains are allowed too.
+    allowed-hosts: abola.pt, record.pt, ojogo.pt, sapo.pt
