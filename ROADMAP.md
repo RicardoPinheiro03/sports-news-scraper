@@ -1,82 +1,74 @@
 # ROADMAP.md
 
-States: `[ ]` open, `[x]` done. Task rules are in `AGENTS.md`.
+States: `[ ]` open, `[x]` done. Task rules are in `AGENTS.md`. The design is in `ARCHITECTURE.md`.
 
-## Milestone 1: works offline
+## Milestone 1: collect the Benfica news
 
-### [ ] T01 Project setup
+### [ ] T01 Scraper project setup
 Depends on: none
 
-- `uv` project with a `src` layout, Ruff, mypy and pytest.
+- `uv` project in `scraper/` with a `src` layout, Ruff, mypy and pytest.
 - `sports-news --help` works.
 - GitHub Actions runs all checks on each pull request, with read-only permissions.
 - `README.md` explains setup and use.
 
-### [ ] T02 Models and URL cleanup
+### [ ] T02 Article message and link cleanup
 Depends on: T01
 
-- `Article` and `RunResult` match `ARCHITECTURE.md`.
+- The article message has the fields that the data model needs, and its format is in `contracts/`.
 - Tests cover tracking parameters, fragments, host case and Lisbon time in summer and winter.
 
-### [ ] T03 SQLite storage
-Depends on: T02
-
-- Saving the same article twice keeps one row.
-- A changed title is updated and `first_seen_at` stays the same.
-- Queries filter by source, date and text.
-
-### [ ] T04 Fetcher
+### [ ] T03 Fetcher
 Depends on: T01
 
-- Implements the failure rules and request rules.
+- Follows the website rules in "Failure rules" and the request rules in `docs/SOURCES.md`.
 - Refuses a source that is not `approved`.
 - Tests use a fake transport and a fake clock. No real waiting.
 
-### [ ] T05 Pipeline and CLI
-Depends on: T02, T03, T04
+### [ ] T04 Website readers and the club map
+Depends on: T02
 
-- `collect` and `list` work with a fake source.
-- One failed source does not stop the others.
-- Exit codes match `ARCHITECTURE.md`.
+- Each website has its XPath rules and its Benfica page in the club map.
+- Each reader has the three parser tests from `AGENTS.md`.
+- Premium articles have a title and no text.
 
-## Milestone 2: first real source
+### [ ] T05 Check loop and RabbitMQ
+Depends on: T03, T04
+
+- One always-on container per website, with the two heartbeat settings.
+- A link is marked as seen only after RabbitMQ confirms the message.
+- One failed website does not stop the others.
 
 ### [ ] T06 Source approval (owner only)
 Depends on: none
 
 - At least one source is `approved` in `docs/SOURCES.md`.
 
-### [ ] T07 First adapter
+### [ ] T07 First live check
 Depends on: T05, T06
 
-- Uses the best allowed discovery method.
-- Has the three parser tests from `AGENTS.md`.
-- One manual live run saves articles. A second run on unchanged content adds none.
+- One live check sends the Benfica news of an approved source to RabbitMQ.
+- A second check on unchanged content sends nothing.
 
-## Milestone 3: runs alone
+## Milestone 2: save and clean the news
 
-### [ ] T08 Container
-Depends on: T05
+Middleware, PostgreSQL, article storage, normalizer and Redis. Tasks are written after milestone 1.
 
-- Small image, non-root user, database path from an environment variable.
-- Works with Podman and Docker.
+## Milestone 3: read the news
 
-### [ ] T09 Local schedule
-Depends on: T07, T08
+PWA backend, PWA frontend and Keycloak. Tasks are written after milestone 2.
 
-- A systemd user timer runs `collect` once per hour.
-- Logs show the result of each run.
+## Milestone 4: runs alone
+
 - Seven days run without manual repair.
-
-### [ ] T10 Cloud decision (owner only)
-Depends on: T09
-
-- Decide if a cloud is needed, and set a monthly budget.
-- Choose storage first. SQLite on a container's local disk is lost after the run.
+- Each failure in the "Failure rules" table has a test.
+- Owner decision: where the system runs, and a monthly budget.
 
 ## Later
 
-- Second source.
-- PWA with a private, read-only way to get the data. Then an Android app.
+- More clubs and leagues.
+- A check interval under 5 minutes.
+- Observability: alerts, a status page, dashboards.
+- Android app.
 - Grouping of similar stories.
-- Search with embeddings.
+- Search inside the article text.

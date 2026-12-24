@@ -29,8 +29,6 @@ This is a personal project, so there is no fixed reply time. Only the latest ver
 
 ## PWA and API
 
-Proposed by Claude and still under discussion.
-
 **XSS** (a script hidden in a scraped title or article runs in the app)
 
 - The normalizer never gives back HTML. It gives a list of simple parts: paragraph, subheading, quote, list.

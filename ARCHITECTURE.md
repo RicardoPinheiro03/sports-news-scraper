@@ -44,7 +44,7 @@ First plan, as Ricardo described it:
           [ RabbitMQ ] ----> middleware
 ```
 
-Refined version, proposed by Claude and still under discussion:
+Refined version, which we build:
 
 ```text
  settings: website, XPath rules,       club map:
@@ -137,7 +137,7 @@ First plan, as Ricardo described it:
                  [ PWA ]
 ```
 
-Refined version, proposed by Claude and still under discussion:
+Refined version, which we build:
 
 ```text
  scrapers
@@ -252,7 +252,7 @@ First plan, as Ricardo described it:
      +--------------+
 ```
 
-Refined version, proposed by Claude and still under discussion:
+Refined version, which we build:
 
 ```text
  [ Redis ]          [ PostgreSQL ] ---> [ article ]
@@ -325,9 +325,22 @@ Keycloak manages the accounts, the sign-in and the 2FA. Our own apps never see o
 - Keycloak keeps its data in its own database, on the same PostgreSQL server. The middleware can't read it.
 - Only the owner adds accounts, in Keycloak. There is no sign-up page, and an unknown Google account can't get in.
 
+## Repository layout
+
+One repository, with one folder per app. A folder is created when its first task starts.
+
+```text
+ scraper/      Python
+ middleware/   Go
+ normalizer/   Scala
+ backend/      Java, Spring Boot
+ frontend/     React
+ contracts/    message formats that the apps share (RabbitMQ, gRPC, API)
+```
+
 ## Data model
 
-Proposed by Claude and still under discussion. All tables are in PostgreSQL. The article text is in the article storage.
+All tables are in PostgreSQL. The article text is in the article storage.
 
 ```text
  clubs ----< article_clubs >---- articles ----< article_links
@@ -377,7 +390,7 @@ Clean address: lowercase host, no fragment, no tracking parameters (`utm_*`, `fb
 
 ## Failure rules
 
-Proposed by Claude and still under discussion. The main idea: one broken part must not lose news or stop the other parts.
+The main idea: one broken part must not lose news or stop the other parts.
 
 **Scraper and website**
 

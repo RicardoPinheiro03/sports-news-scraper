@@ -9,6 +9,7 @@ Checked on 2026-12-24 from summaries of `robots.txt`, the A Bola terms and the R
 | A Bola | `pending` | General agents allowed, with blocked paths | Unclear: one part allows copies for information with the source named, another needs permission |
 | Record | `pending` | General agents allowed, with blocked paths | Forbid reproduction without written permission |
 | O Jogo | `blocked` | Header forbids crawlers and offers a user license | Permission needed |
+| SAPO | `pending` | Not checked. It refused an automatic page reader on 2026-12-24 | Not checked |
 
 ## A Bola
 
@@ -30,6 +31,12 @@ Checked on 2026-12-24 from summaries of `robots.txt`, the A Bola terms and the R
 
 - Site: `https://www.ojogo.pt`
 - Do not build an adapter before the publisher gives permission.
+
+## SAPO
+
+- Site: `https://sapo.pt/desporto`
+- Backup source with news from A Bola, Record and O Jogo.
+- Check `robots.txt` first. If it does not allow our scraper, SAPO can't be used.
 
 ## Use
 
