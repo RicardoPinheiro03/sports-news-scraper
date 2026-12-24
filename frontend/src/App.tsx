@@ -6,6 +6,7 @@ import { Account } from './components/Account';
 import { ArticlePage } from './components/ArticlePage';
 import { Feed } from './components/Feed';
 import { Menu } from './components/Menu';
+import { createFeedMemory } from './feedMemory';
 import { filterFromSearch, filterName, filterToHref, knownFilter } from './filters';
 import { ClubsContext, useLists } from './lists';
 import { articleHref, OpenArticleContext } from './navigation';
@@ -49,6 +50,7 @@ const signInFailed = () =>
 export function App({ api, clock, signInUrl, session, openPage, demo }: Props) {
   const [view, setView] = useState(viewFromAddress);
   const [notice, setNotice] = useState(signInFailed);
+  const [memory] = useState(createFeedMemory);
   const { leagues, clubs } = useLists(api);
   // Null while a league in the address waits for the list of leagues.
   const known = knownFilter(view.filter, leagues);
@@ -64,7 +66,12 @@ export function App({ api, clock, signInUrl, session, openPage, demo }: Props) {
   }, []);
 
   useEffect(() => {
-    const followAddress = () => setView(viewFromAddress());
+    // The app sets the position itself: the browser would do it before the news are there.
+    window.history.scrollRestoration = 'manual';
+    const followAddress = () => {
+      setView(viewFromAddress());
+      window.scrollTo(0, 0);
+    };
     window.addEventListener('popstate', followAddress);
     return () => window.removeEventListener('popstate', followAddress);
   }, []);
@@ -83,10 +90,12 @@ export function App({ api, clock, signInUrl, session, openPage, demo }: Props) {
   function select(next: Filter) {
     const href = filterToHref(next);
     if (view.page === 'feed' && href === filterToHref(filter)) return;
+    memory.forgetNews();
     go(href, null);
   }
 
   function openArticle(id: number) {
+    memory.keepPlace(filterToHref(filter), { articleId: id, scrollY: window.scrollY });
     // `/?clube=porto` gives `?clube=porto`, and `/` gives an empty query.
     go(articleHref(id), { from: filterToHref(filter).slice(1) });
   }
@@ -118,13 +127,19 @@ export function App({ api, clock, signInUrl, session, openPage, demo }: Props) {
                 api={api}
                 id={view.id}
                 backHref={filterToHref(filter)}
-                onBack={() => select(filter)}
+                onBack={() => go(filterToHref(filter), null)}
               />
             ) : (
               <OpenArticleContext value={openArticle}>
                 <h1>{title}</h1>
                 {known ? (
-                  <Feed key={filterToHref(known)} api={api} clock={clock} filter={known} />
+                  <Feed
+                    key={filterToHref(known)}
+                    api={api}
+                    clock={clock}
+                    filter={known}
+                    memory={memory}
+                  />
                 ) : (
                   <p role="status" className="message">
                     A carregar notícias…

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { formatTime, groupByDay, formatDateTime } from './dates';
+import { articleTime, formatTime, groupByDay, formatDateTime } from './dates';
 import { article, NOW } from './test/articles';
 
-const at = (id: number, time: string) => article({ id, publishedAt: new Date(time) });
+const at = (id: number, time: string) =>
+  article({ id, publishedAt: new Date(time), firstSeenAt: new Date(time) });
 
 describe('formatTime', () => {
   it('uses Lisbon time in summer and winter', () => {
@@ -46,6 +47,29 @@ describe('groupByDay', () => {
       NOW,
     );
     expect(days[0]?.label).toBe('Ontem');
+  });
+});
+
+describe('articleTime', () => {
+  const early = new Date('2026-07-15T09:00:00Z');
+  const late = new Date('2026-07-16T09:00:00Z');
+
+  it.each([
+    ['the publication', early, late, early],
+    ['the first check, when the publication is later', late, early, early],
+    ['the first check, when the newspaper has no time', null, late, late],
+  ])('is the time of %s', (_name, publishedAt, firstSeenAt, expected) => {
+    expect(articleTime(article({ publishedAt, firstSeenAt }))).toEqual(expected);
+  });
+
+  it('does not put an article dated tomorrow first', () => {
+    const days = groupByDay(
+      [at(1, '2026-07-15T10:00:00Z'), article({ id: 2, publishedAt: late, firstSeenAt: early })],
+      NOW,
+    );
+    expect(days.map(({ label, articles }) => [label, articles.map(({ id }) => id)])).toEqual([
+      ['Hoje', [1, 2]],
+    ]);
   });
 });
 

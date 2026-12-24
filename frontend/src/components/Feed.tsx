@@ -1,34 +1,49 @@
-import { useEffect, useRef, useState } from 'react';
-import { SignInRequiredError, type Article, type Filter, type NewsApi } from '../api/types';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { SignInRequiredError, type Filter, type NewsApi } from '../api/types';
 import { groupByDay } from '../dates';
+import type { FeedMemory, LoadedNews } from '../feedMemory';
+import { filterToHref } from '../filters';
+import { articleHref } from '../navigation';
 import { ArticleRow } from './ArticleRow';
 
 interface Props {
   api: NewsApi;
   clock: () => Date;
   filter: Filter;
+  memory: FeedMemory;
 }
 
 type Status = 'loading' | 'ready' | 'failed' | 'sign-in';
 
-interface Loaded {
-  articles: Article[];
-  nextCursor: string | null;
-  at: Date;
+interface Job {
+  after: LoadedNews | null;
+  byButton: boolean;
 }
 
 /** The news of one filter. Give it a new `key` when the filter changes. */
-export function Feed({ api, clock, filter }: Props) {
-  const [status, setStatus] = useState<Status>('loading');
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+export function Feed({ api, clock, filter, memory }: Props) {
+  const address = filterToHref(filter);
+  // Not null on the way back from an article.
+  const [kept] = useState(() => memory.recall(address));
+  const [status, setStatus] = useState<Status>(kept ? 'ready' : 'loading');
+  const [loaded, setLoaded] = useState(kept?.news ?? null);
   // Each new job starts one request, which continues after the given articles.
-  const [job, setJob] = useState<{ after: Loaded | null; byButton: boolean }>({
-    after: null,
-    byButton: false,
-  });
+  const [job, setJob] = useState<Job | null>(kept ? null : { after: null, byButton: false });
   const feed = useRef<HTMLDivElement>(null);
 
+  useLayoutEffect(() => {
+    if (!kept?.place) return;
+    const { articleId, scrollY } = kept.place;
+    window.scrollTo(0, scrollY);
+    // Do not take the focus from a reader who is in the menu or the header.
+    if (document.activeElement !== document.body) return;
+    feed.current
+      ?.querySelector<HTMLElement>(`h3 a[href="${articleHref(articleId)}"]`)
+      ?.focus({ preventScroll: true });
+  }, [kept]);
+
   useEffect(() => {
+    if (job === null) return;
     const controller = new AbortController();
     const { after } = job;
     api
@@ -37,24 +52,29 @@ export function Feed({ api, clock, filter }: Props) {
         if (controller.signal.aborted) return;
         const known = after?.articles ?? [];
         const ids = new Set(known.map(({ id }) => id));
-        setLoaded({
+        const news = {
           articles: [...known, ...page.articles.filter(({ id }) => !ids.has(id))],
           nextCursor: page.nextCursor,
           at: after?.at ?? clock(),
-        });
+        };
+        memory.keepNews(address, news);
+        setLoaded(news);
         setStatus('ready');
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        setStatus(error instanceof SignInRequiredError ? 'sign-in' : 'failed');
+        if (error instanceof SignInRequiredError) {
+          memory.forgetNews();
+          setStatus('sign-in');
+        } else setStatus('failed');
       });
     return () => controller.abort();
-  }, [api, clock, filter, job]);
+  }, [api, clock, filter, address, memory, job]);
 
   // The pressed button is gone while the news load, so the focus would be lost.
   useEffect(() => {
     const root = feed.current;
-    if (!root || !job.byButton) return;
+    if (!root || !job?.byButton) return;
     // Leave the focus alone when the user moved it somewhere else in the meantime.
     const focused = document.activeElement;
     if (focused && focused !== document.body && !root.contains(focused)) return;

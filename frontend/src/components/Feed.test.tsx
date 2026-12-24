@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { NewsApiError, type ArticlePage, type NewsApi } from '../api/types';
+import { createFeedMemory } from '../feedMemory';
 import { ALL } from '../filters';
 import { article, NOW } from '../test/articles';
 import { Feed } from './Feed';
@@ -12,7 +13,7 @@ const fakeList = () => vi.fn<NewsApi['listArticles']>();
 
 function show(listArticles: NewsApi['listArticles']) {
   const api = { listArticles } as NewsApi;
-  render(<Feed api={api} clock={clock} filter={ALL} />);
+  render(<Feed api={api} clock={clock} filter={ALL} memory={createFeedMemory()} />);
 }
 
 const page = (ids: number[], nextCursor: string | null = null): ArticlePage => ({

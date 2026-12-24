@@ -30,8 +30,9 @@ export interface Day {
   articles: Article[];
 }
 
-export function articleTime(article: Article): Date {
-  return article.publishedAt ?? article.firstSeenAt;
+/** The time that the API sorts by: a newspaper can give a time that is still to come. */
+export function articleTime({ publishedAt, firstSeenAt }: Article): Date {
+  return publishedAt !== null && publishedAt < firstSeenAt ? publishedAt : firstSeenAt;
 }
 
 export function formatTime(time: Date): string {
