@@ -92,6 +92,8 @@ Middleware should also redirect the cleaned out messages to either Redis or a da
 
 Should be a Go application for performance.
 
+Duplicates are handled by the middleware or by the normalizer, not by the scraper. Which of the two is still open.
+
 #### Normalizer
 
 Scala application that takes in the messages from the middleware, cleans the data, this is, cleans out the bad accents or re-adds them on the right spots, cleans out bad context (like an ad on the middle of the article) and adds it to the database/gives it back to the middleware.
