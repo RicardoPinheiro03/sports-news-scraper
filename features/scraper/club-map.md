@@ -1,6 +1,6 @@
 # S2: Club map and tags
 
-State: `discussing`
+State: `decided`
 
 ## Goal
 
@@ -11,6 +11,7 @@ The scraper visits only the pages of the clubs that the owner follows, and each 
 - The scraper follows only happy paths: pages where there is always news to read.
 - A mapper keeps the list of all clubs and their addresses before the scraper runs.
 - The scraper is limited to some clubs and leagues, so it does not tire the websites.
+- We update the club map along the way.
 
 ## Claude's view
 
@@ -20,15 +21,19 @@ The scraper visits only the pages of the clubs that the owner follows, and each 
 
 ## Decision
 
-Not decided yet.
+- The club map is one file, edited by hand. It starts with Benfica.
+- We add clubs and leagues along the way, when the owner wants them. There is no fixed list now.
+- There is no mapper program for now. It stays a possible later step, for when the list is long.
 
 Already in `ARCHITECTURE.md`: a tag is a club, it comes from the club's page, and an article on two club pages has two tags.
 
 ## Done when
 
-Written after the decision.
+- The scraper visits only the club pages that are in the file.
+- Adding a club changes only this file, not the scraper code.
+- Each article gets the tag of the club page where it was found, and an article on two club pages gets two tags.
+- A club page with no news gives an error that names the club and the website.
 
 ## Open questions
 
-1. Is the map a file edited by hand, a mapper program, or a file now and a mapper later?
-2. Which clubs and leagues come after Benfica?
+None.
