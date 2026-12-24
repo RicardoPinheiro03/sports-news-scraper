@@ -115,6 +115,11 @@ def test_our_apps_have_no_rights_on_the_system(tmp_path: Path) -> None:
         assert services[name]["cap_drop"] == ["ALL"], name
 
 
+def test_job_leaves_no_volume_behind(services: dict[str, Any]) -> None:
+    # The image of PostgreSQL makes a volume at this place when nothing else is there.
+    assert services["database-reader"]["tmpfs"] == ["/var/lib/postgresql/data"]
+
+
 def test_backend_gets_only_the_read_only_users(services: dict[str, Any]) -> None:
     environment = services["backend"]["environment"]
     assert environment["DATABASE_USER"] == "news_reader"
