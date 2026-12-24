@@ -82,7 +82,7 @@ The session that the owner talks to is the main session. It runs these steps in 
 1. Build: the build orchestrator finishes, and all checks pass.
 2. Verify: the reviewer runs the app and proves that the feature works. It uses fake data, not the live websites.
 3. Code-review: the reviewer reads the changes and looks for bugs and security problems.
-4. Problems go back to a builder. The same reviewer checks the fixes. After 3 rounds without success, ask the owner.
+4. Problems go back to a builder. The same reviewer checks the fixes, or a new one that gets the earlier problems if the first cannot continue. After 3 rounds without success, ask the owner.
 5. Write the review result in the pull request description, and fill in the review columns in `docs/agent-log.md`.
 6. The owner merges.
 
