@@ -2,12 +2,12 @@
 
 Checked on 2026-12-24 from summaries of `robots.txt`, the A Bola terms and the Record subscriber terms. The O Jogo terms could not be opened. The owner must read the full terms before approval. This is not legal advice.
 
-**No source is approved yet.** Only the owner can approve one.
+Only the owner can approve a source. **The owner approved A Bola and Record on 2026-12-24**, for private use, after seeing the points about their terms in this table.
 
 | Source | State | robots.txt | Terms |
 |---|---|---|---|
-| A Bola | `pending` | General agents allowed, with blocked paths | Unclear: one part allows copies for information with the source named, another needs permission |
-| Record | `pending` | General agents allowed, with blocked paths | Forbid reproduction without written permission |
+| A Bola | `approved` | General agents allowed, with blocked paths | Unclear: one part allows copies for information with the source named, another needs permission |
+| Record | `approved` | General agents allowed, with blocked paths | Forbid reproduction without written permission |
 | O Jogo | `blocked` | Header forbids crawlers and offers a user license | Permission needed |
 | SAPO | `pending` | Not checked. It refused an automatic page reader on 2026-12-24 | Not checked |
 
@@ -56,6 +56,6 @@ Checked on 2026-12-24 from summaries of `robots.txt`, the A Bola terms and the R
 - Read `robots.txt` at the start of each run and obey it.
 - One request at a time per site, with at least 5 seconds between requests.
 - At most one light check every 5 minutes per site. A light check reads only the list of latest news. Visit other pages only when that list shows something new.
-- Prefer, in order: official API, RSS, news sitemap, section page.
+- Prefer, in order: official API, RSS, news sitemap, section page. For one club we use its section page, because it is one request and it already contains only the news of that club.
 - Use an honest User-Agent with the project name and a contact URL.
 - Use `ETag` and `Last-Modified` when the site supports them.
