@@ -51,14 +51,15 @@ def test_club_page(name: str) -> None:
     assert all(url.startswith(f"https://www.{name}.pt/") and "utm_" not in url for url in found)
 
 
-def test_club_page_of_record_ignores_other_clubs() -> None:
-    links = "".join(
-        f'<a href="/futebol/futebol-nacional/liga-betclic/{club}/detalhe/x">{club}</a>'
-        for club in ("benfica", "porto")
+def test_a_derby_is_on_two_club_pages_of_record() -> None:
+    folder = "/futebol/futebol-nacional/liga-betclic"
+    derby = (
+        f'<article class="destaques"><h2><a href="{folder}/benfica/detalhe/x">D</a></h2></article>'
     )
-    found = parse_club_page(SOURCES["record"], page("record", links.encode()), CLUB_PAGES["record"])
-    assert list(found.values()) == ["benfica"]
-    assert len(parse_list(SOURCES["record"], page("record", links.encode()))) == 2
+    for club in ("benfica", "fc-porto"):
+        url = f"https://www.record.pt{folder}/{club}"
+        found = parse_club_page(SOURCES["record"], Page(url, derby.encode(), "utf-8", {}), url)
+        assert list(found.values()) == ["D"]
 
 
 @ALL
@@ -169,7 +170,9 @@ def test_accents_in_an_old_encoding() -> None:
 def test_layout_shows_the_structure_but_no_text(name: str) -> None:
     source = SOURCES[name]
     links = "\n".join(describe_links(source, page(name, fixture(name, "club"))))
-    assert "links used: main > div > h2 > a" in links
+    assert "   3 links used: main > " in links
+    assert "used links by folder: /" in links
+    assert "0 used links with a time in their text" in links
     text = "\n".join(describe_text(source, page(name, fixture(name, "article"))))
     assert "found by the rule: " in text
     assert "Benfica" not in links + text and "Luz" not in links + text
@@ -302,6 +305,29 @@ def test_a_captcha_script_for_a_form_is_not_a_block() -> None:
         parse_club_page(SOURCES["abola"], page("abola", script), CLUB_PAGES["abola"])
     with pytest.raises(LayoutError):
         article("abola", script)
+
+
+def test_a_long_page_with_a_captcha_note_is_a_changed_layout() -> None:
+    note = b"<p>" + b"palavra " * 200 + b"</p><footer>Protegido por reCAPTCHA</footer>"
+    with pytest.raises(LayoutError):
+        parse_club_page(SOURCES["abola"], page("abola", note), CLUB_PAGES["abola"])
+    tennis = Page("https://www.abola.pt/noticias/challenger-porto", b"<p>a</p>", "utf-8", {})
+    with pytest.raises(LayoutError):
+        parse_article(SOURCES["abola"], tennis, ARTICLES["abola"], ["benfica"], NOW)
+
+
+def test_an_unreadable_part_of_the_data_means_no_text() -> None:
+    free = b'{"@type": "NewsArticle", "headline": "A", "isAccessibleForFree": true}'
+    broken = b'<script type="application/ld+json">{"isAccessibleForFree": false,}</script>'
+    result = article("abola", with_data(free.decode()) + broken)
+    assert (result.is_premium, result.content_raw) == (None, None)
+
+
+def test_layout_counts_links_with_a_time() -> None:
+    body = '<main><a href="/noticias/a-1">Golo há 5 min</a></main>'.encode()
+    assert "   1 used links with a time in their text" in describe_links(
+        SOURCES["abola"], page("abola", body)
+    )
 
 
 def test_layout_stays_on_one_line() -> None:

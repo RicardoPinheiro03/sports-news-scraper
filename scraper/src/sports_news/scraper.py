@@ -102,7 +102,7 @@ class Scraper:
             wait = max(error.retry_after or 0.0, self._next_interval())
         except ScraperError as error:
             _add_error(report, str(error))
-            if _is_page_problem(error):
+            if _is_page_problem(error) or isinstance(error, TemporaryError):
                 self._slow_down()
         except Exception as error:
             # The loop must go on. Show only the type, because the text can come from the page.
@@ -131,10 +131,11 @@ class Scraper:
     def _count(self, page: _ListPage, club: str | None) -> int | str:
         try:
             self._refresh(page, club)
-        except (BlockedError, RateLimitedError, RobotsError):
-            raise
         except ScraperError as error:
+            if self._must_stop(error):
+                raise
             return str(error)
+        self._temporary_in_a_row = 0
         return len(page.articles)
 
     def _collect(self, report: CheckReport) -> bool:
@@ -223,15 +224,15 @@ class Scraper:
             self._memory.mark_failed(url, title, Failure.BLOCKED)
         elif isinstance(error, (TemporaryError, RobotsError)):
             self._memory.mark_failed(url, title, Failure.TEMPORARY)
+        elif not isinstance(error, (RateLimitedError, PublishError)):
+            # Do not request a missing or changed page at every check, forever.
+            self._memory.mark_failed(url, title, Failure.BROKEN)
 
     def _must_stop(self, error: Exception) -> bool:
         """True when the next page would probably fail too."""
         if isinstance(error, TemporaryError):
             self._temporary_in_a_row += 1
-            if self._temporary_in_a_row >= MAX_TEMPORARY:
-                self._slow_down()
-                return True
-            return False
+            return self._temporary_in_a_row >= MAX_TEMPORARY
         self._temporary_in_a_row = 0  # The website did answer.
         return isinstance(error, (BlockedError, RateLimitedError, RobotsError, PublishError))
 
@@ -272,7 +273,10 @@ class Scraper:
         return joined
 
     def _collect_articles(self, articles: Mapping[str, _Listed], report: CheckReport) -> bool:
-        """The result is False when no article could be read, because the layout changed."""
+        """The result is False when no article could be read, because the layout changed.
+
+        One such article is not enough, because it can be a page with only a video.
+        """
         unreadable: list[str] = []
         try:
             for url, listed in articles.items():
@@ -281,7 +285,7 @@ class Scraper:
             if unreadable:
                 text = f"{len(unreadable)} articles with an unknown layout, first {unreadable[0]}"
                 _add_error(report, text)
-        return not unreadable or len(unreadable) < report.new + report.failed
+        return len(unreadable) < 2 or len(unreadable) < report.new + report.failed
 
     def _collect_article(
         self, url: str, listed: _Listed, report: CheckReport, unreadable: list[str]
@@ -309,8 +313,6 @@ class Scraper:
             self._mark_failure(url, title, error)
             if self._must_stop(error):
                 raise
-            if not isinstance(error, TemporaryError):
-                self._memory.mark_failed(url, title, Failure.BROKEN)
         else:
             report.new += 1
             self._temporary_in_a_row = 0

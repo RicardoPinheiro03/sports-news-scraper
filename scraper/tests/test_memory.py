@@ -41,10 +41,13 @@ def test_a_sent_article_is_forgotten_a_day_after_it_was_listed(
 def test_an_article_is_sent_again_for_a_new_title_or_club(memory: Memory) -> None:
     memory.update_listed([(URL, "A"), (URL, "B")])
     memory.mark_sent(URL, ["A"], CLUBS)
-    assert memory.was_sent(URL, ["B", "A"], [])
+    assert memory.was_sent(URL, ["A"], [])
+    # One club page still has the old title, but the other one has a new title.
+    assert not memory.was_sent(URL, ["A", "B"], CLUBS)
     assert not memory.was_sent(URL, ["B"], CLUBS)
     assert not memory.was_sent(URL, ["A"], ["braga"])
     memory.mark_sent(URL, ["B"], CLUBS)
+    assert memory.was_sent(URL, ["A", "B"], CLUBS)
     assert memory.was_sent(URL, ["A"], CLUBS)  # A website can switch between two saved pages.
 
 

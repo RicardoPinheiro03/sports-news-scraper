@@ -16,6 +16,7 @@ from sports_news.models import Article, remove_control_characters
 from sports_news.sources import Source
 from sports_news.urls import absolute_url, clean_url
 
+MAX_CAPTCHA_WORDS = 150
 _ARTICLE_TYPES = {"NewsArticle", "Article", "ReportageNewsArticle", "LiveBlogPosting"}
 _NOT_TEXT = (
     "script", "style", "noscript", "template", "iframe", "object", "embed", "form", "button",
@@ -25,15 +26,13 @@ _NOT_TEXT = (
 
 def parse_club_page(source: Source, page: Page, club_url: str) -> dict[str, str]:
     """The articles of one club on its page. `club_url` is the address in the club map."""
-    path = _path(club_url)
-    if _path(page.url) != path:
+    if _path(page.url) != _path(club_url):
         # The news on another page can be about other clubs.
         raise _unreadable(page, None, f"{club_url} leads to another page: {page.url}")
-    name = path.rpartition("/")[2]
-    return parse_list(source, page, f"/{name}/" if source.club_in_path else "")
+    return parse_list(source, page)
 
 
-def parse_list(source: Source, page: Page, path_part: str = "") -> dict[str, str]:
+def parse_list(source: Source, page: Page) -> dict[str, str]:
     """The articles on a page: clean address -> title in the list ("" when it has none)."""
     articles: dict[str, str] = {}
     tree = read_tree(page)
@@ -42,7 +41,7 @@ def parse_list(source: Source, page: Page, path_part: str = "") -> dict[str, str
             url = clean_url(absolute_url(page.url, link.get("href", "")), source.hosts)
         except ForbiddenUrlError:
             continue
-        if not is_article(source, url) or path_part not in urlsplit(url).path:
+        if not is_article(source, url):
             continue
         # A picture and a title often link to the same article. Keep the first real text.
         title = " ".join(link.text_content().split())
@@ -58,16 +57,18 @@ def _path(url: str) -> str:
 
 def _unreadable(page: Page, tree: html.HtmlElement | None, reason: str) -> ScraperError:
     """The error for a page without the expected content: a CAPTCHA, or a changed layout."""
-    if re.search("captcha|challenge", urlsplit(page.url).path.lower()):
+    if re.search(r"captcha|/challenges?(/|$)|/cdn-cgi/", urlsplit(page.url).path.lower()):
         return BlockedError(f"{page.url} is a CAPTCHA")
     # A CAPTCHA can come with the status 200. Look only at the text that a person sees,
-    # because normal pages can load a CAPTCHA script for a form.
+    # because normal pages can load a CAPTCHA script for a form. A long page that has the word
+    # is not a CAPTCHA: many websites write "protected by reCAPTCHA" at the bottom.
     if tree is None:
         if not page.body.strip():
             return LayoutError(reason)
         tree = read_tree(page)
     etree.strip_elements(tree, "script", "style", with_tail=False)
-    if "captcha" in tree.text_content().lower():
+    words = tree.text_content().lower().split()
+    if len(words) <= MAX_CAPTCHA_WORDS and any("captcha" in word for word in words):
         return BlockedError(f"{page.url} shows a CAPTCHA")
     return LayoutError(reason)
 
@@ -153,7 +154,8 @@ def page_data(tree: html.HtmlElement) -> list[dict[str, Any]]:
         try:
             nodes.extend(_items(json.loads(text, strict=False)))
         except (ValueError, RecursionError):
-            continue
+            # We can't see if this part says "not free". So say that we don't know.
+            nodes.append({"isAccessibleForFree": None})
     return nodes
 
 

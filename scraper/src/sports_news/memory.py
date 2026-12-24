@@ -85,11 +85,9 @@ class Memory:
         return {page: last for page, last in seen.items() if now - last < KEEP}
 
     def was_sent(self, url: str, titles: Iterable[str], clubs: Iterable[str]) -> bool:
-        """True when the article was sent with one of these titles and with all these clubs."""
+        """True when the article was sent with all these titles and all these clubs."""
         sent = self._sent.get(url)
-        return (
-            sent is not None and not sent.titles.isdisjoint(titles) and sent.clubs.issuperset(clubs)
-        )
+        return sent is not None and sent.titles.issuperset(titles) and sent.clubs.issuperset(clubs)
 
     def sent_clubs(self, url: str) -> frozenset[str]:
         sent = self._sent.get(url)

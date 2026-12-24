@@ -27,7 +27,7 @@ x-scraper: &scraper
     - ALL
   security_opt:
     - no-new-privileges:true
-  mem_limit: 128m
+  mem_limit: 192m
   cpus: 0.5
   restart: unless-stopped
   healthcheck:

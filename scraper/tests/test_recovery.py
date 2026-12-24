@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from sports_news.errors import ClubMapError, RobotsError
+from sports_news.errors import ClubMapError, RobotsError, TemporaryError
 from sports_news.fetcher import Fetcher, Page
 from sports_news.scraper import Scraper
 from tests.conftest import FakeClock, FakeWebsite, ListPublisher, approved, fixture
@@ -158,6 +158,34 @@ def test_slows_down_only_when_all_articles_are_broken(
     assert scraper.check()[1] == 300
 
 
+def test_one_broken_article_does_not_slow_down_the_website(
+    scraper: Scraper, website: FakeWebsite
+) -> None:
+    scraper.check()
+    website.pages |= {LATEST: links("b-2"), BENFICA: links("b-2"), "/noticias/b-2": BROKEN}
+    report, wait = scraper.check()
+    assert (report.new, report.failed, wait) == (0, 1, 300)
+
+
+@pytest.mark.parametrize("answer", [httpx.Response(404), BROKEN])
+def test_a_broken_club_page_is_tried_three_times_a_day(
+    scraper: Scraper, website: FakeWebsite, answer: httpx.Response
+) -> None:
+    website.pages[BRAGA] = answer
+    reports = [scraper.check()[0] for _ in range(20)]
+    assert website.paths().count(BRAGA) == 3
+    assert reports[-1].error is not None and "braga: skipped" in reports[-1].error
+
+
+def test_counting_the_pages_stops_when_the_website_is_down(
+    scraper: Scraper, website: FakeWebsite
+) -> None:
+    website.pages |= {page: httpx.Response(503) for page in (LATEST, BENFICA, BRAGA, PORTO)}
+    with pytest.raises(TemporaryError):
+        list(scraper.list_pages())
+    assert BRAGA not in website.paths()
+
+
 @pytest.mark.parametrize("answer", [httpx.Response(404), BROKEN])
 def test_news_arrives_without_the_page_with_the_latest_news(
     scraper: Scraper, website: FakeWebsite, publisher: ListPublisher, answer: httpx.Response
@@ -172,7 +200,7 @@ def test_news_arrives_without_the_page_with_the_latest_news(
     assert scraper.check()[0].new == 1
 
 
-@pytest.mark.parametrize(("status", "wait"), [(403, DAY), (429, 600), (503, 300)])
+@pytest.mark.parametrize(("status", "wait"), [(403, DAY), (429, 600), (503, 600)])
 def test_other_problems_of_the_latest_news_stop_the_check(
     scraper: Scraper, website: FakeWebsite, status: int, wait: float
 ) -> None:

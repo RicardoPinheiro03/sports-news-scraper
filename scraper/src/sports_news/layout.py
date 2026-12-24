@@ -17,6 +17,8 @@ from sports_news.parser import article_data, read_tree
 from sports_news.sources import Source
 from sports_news.urls import absolute_url
 
+_TIME = re.compile(r"\b(há|ha) \d+|\b\d+ ?(min|h|horas?|minutos?|m|s)\b|\b\d{1,2}[:h]\d{2}\b", re.I)
+
 
 def describe_links(source: Source, page: Page) -> Iterator[str]:
     """Where the links to articles are, and how many the rule finds."""
@@ -24,6 +26,8 @@ def describe_links(source: Source, page: Page) -> Iterator[str]:
     chosen = set(tree.xpath(source.article_links))
     places: Counter[tuple[str, bool]] = Counter()
     others: Counter[str] = Counter()
+    folders: Counter[str] = Counter()
+    changing = 0
     for link in tree.iter("a"):
         try:
             path = urlsplit(absolute_url(page.url, link.get("href", ""))).path.rstrip("/")
@@ -31,10 +35,17 @@ def describe_links(source: Source, page: Page) -> Iterator[str]:
             continue
         if re.fullmatch(source.article_path, path):
             places[(_place(link), link in chosen)] += 1
+            if link in chosen:
+                folders[path.rpartition("/")[0]] += 1
+            changing += link in chosen and bool(_TIME.search(link.text_content()))
         else:
             others["/".join(path.split("/")[:2]) or "/"] += 1
     for (place, used), count in places.items():
         yield f"{count:4} links {'used' if used else 'not used'}: {place}"
+    # On a club page of Record, the folder shows the club.
+    yield "used links by folder: " + ", ".join(f"{path} {n}" for path, n in folders.items())
+    # A text such as "5 minutes ago" changes all the time, so it would look like a new title.
+    yield f"{changing:4} used links with a time in their text"
     yield "other links: " + ", ".join(f"{path} {count}" for path, count in others.most_common(15))
 
 

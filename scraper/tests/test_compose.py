@@ -46,7 +46,7 @@ def test_scraper_service_is_locked_down(services: dict[str, Any], website: str) 
     assert service["tmpfs"] == ["/tmp"]  # noqa: S108
     assert service["cap_drop"] == ["ALL"]
     assert service["security_opt"] == ["no-new-privileges:true"]
-    assert int(service["mem_limit"]) == 128 * 1024 * 1024
+    assert int(service["mem_limit"]) == 192 * 1024 * 1024
     assert service["cpus"] == 0.5
     assert service["restart"] == "unless-stopped"
     assert service["healthcheck"]["test"] == ["CMD", "python", "-m", "sports_news.health"]

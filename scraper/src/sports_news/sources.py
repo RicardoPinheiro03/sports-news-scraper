@@ -22,9 +22,6 @@ class Source:
     """XPath: the links to articles on a club page."""
     article_path: str
     """Regular expression: the path of an article address."""
-    club_in_path: bool
-    """The path of an article has the name of its club, as in the address of the club page.
-    Links to news of other clubs on the same page are then ignored."""
     content: str
     """XPath: the element that holds the text of an article."""
 
@@ -42,7 +39,6 @@ SOURCES: Mapping[str, Source] = {
             latest="https://www.abola.pt/ultimas-noticias",
             article_links="//main//a[@href]",
             article_path=r"/noticias/[^/]+-\d+",
-            club_in_path=False,
             content="//section[@id='article_body']",
         ),
         Source(
@@ -51,10 +47,11 @@ SOURCES: Mapping[str, Source] = {
             approved=True,
             hosts=frozenset({"www.record.pt", "record.pt"}),
             latest="https://www.record.pt/futebol/futebol-nacional/liga-betclic",
-            # The premium badge is also a link to the article, but it has no title.
-            article_links="//a[@href and not(contains(@class, 'logo-premium'))]",
-            article_path=r"/.+/detalhe/[^/]+",
-            club_in_path=True,
+            # The block "noticias_clube" has news of other clubs, and is the same on every page.
+            article_links="//article[contains(@class, 'destaques')]"
+            "[not(ancestor::section[contains(@class, 'noticias_clube')])]//h2/a[@href]",
+            # A live page ("em direto") is not an article: it has no article data.
+            article_path=r"/.+/detalhe/(?!.*-em-direto$)[^/]+",
             content="//main//section[contains(@class, 'news-content')]",
         ),
     )
