@@ -6,11 +6,15 @@ Portuguese sports news is spread over several newspaper sites. Checking each one
 
 ## Goal
 
-Collect headlines from Portuguese sports newspapers into one local, searchable list. Each item links to the original article. Premium articles are to be ignored; they can be listed, but on the PWA link, it will automatically open a new tab and redirect the user to the original link.
+Collect headlines from Portuguese sports newspapers into one local, searchable list. Each item links to the original article. 
+
+Premium articles are not readable on the application. Titles will be fetched, but no content will be shown.
 
 ## User
 
-The owner, for personal and learning use. In second plan, to be used to anyone that wants to be informed about the sports subjects across Portugal and wherever it matters.
+The owner, for personal and learning use. 
+
+In second plan, to be used to anyone that wants to be informed about the sports subjects across Portugal and wherever it matters.
 
 ## Version 1
 
@@ -19,15 +23,16 @@ The owner, for personal and learning use. In second plan, to be used to anyone t
 - List articles from the command line, filtered by source, date and text.
 - Show the result of each run: found, new, failed.
 - Continue with the other sources when one source fails.
+- Titles and articles normalized, this is, characters like tildes and accents should appear regular.
 
 ## Non-goals for version 1
 
-- Article body text, images or paywalled content.
-- Public website or API.
+- Article body text and images (images that are not public will be replaced with public ones).
+- Public website.
 - User accounts.
 - Real-time updates.
 - AI summaries, chat or RAG.
-- Grouping of similar stories from different newspapers.
+- Grouping of similar stories from different newspapers. Also applicable to stories about one particular club/league.
 
 ## Success criteria
 
@@ -38,7 +43,7 @@ The owner, for personal and learning use. In second plan, to be used to anyone t
 
 ## Open questions for the owner
 
-1. Is this only for personal use, or will it be public? Public use needs a new review of `docs/SOURCES.md`.
-2. Football only, or all sports?
-3. How fresh must the news be? The plan uses one run per hour. **(assumed)**
+3. How fresh must the news be? The plan uses one run per hour.
+    Should run every time that there is a new article posted. The scraper will be limited to some clubs/leagues. However, the scraper shouldn't fatigue the websites with requests.
 4. Is a web page wanted after version 1?
+    The idea is to have a PWA that will progress to an Android app.
