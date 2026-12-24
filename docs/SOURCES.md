@@ -1,12 +1,12 @@
 # Sources
 
-Checked on 2026-12-24 from `robots.txt` and search extracts of the site terms. The full terms were not reviewed. This is not legal advice.
+Checked on 2026-12-24 from summaries of `robots.txt`, the A Bola terms and the Record subscriber terms. The O Jogo terms could not be opened. The owner must read the full terms before approval. This is not legal advice.
 
 **No source is approved yet.** Only the owner can approve one.
 
 | Source | State | robots.txt | Terms |
 |---|---|---|---|
-| A Bola | `pending` | General agents allowed, with blocked paths | Restrict reuse of content |
+| A Bola | `pending` | General agents allowed, with blocked paths | Unclear: one part allows copies for information with the source named, another needs permission |
 | Record | `pending` | General agents allowed, with blocked paths | Forbid reproduction without written permission |
 | O Jogo | `blocked` | Header forbids crawlers and offers a user license | Permission needed |
 
@@ -30,6 +30,12 @@ Checked on 2026-12-24 from `robots.txt` and search extracts of the site terms. T
 
 - Site: `https://www.ojogo.pt`
 - Do not build an adapter before the publisher gives permission.
+
+## Use
+
+- Now: private, non-commercial use by the owner. Store only metadata and links.
+- Later, maybe public: no launch before a new legal review of every source.
+- Portuguese law does not define "very short extracts". Do not assume that public headlines are allowed.
 
 ## How the owner approves a source
 

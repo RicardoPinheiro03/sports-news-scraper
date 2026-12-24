@@ -49,3 +49,7 @@ In second plan, to be used to anyone that wants to be informed about the sports 
     Should run every time that there is a new article posted. The scraper will be limited to some clubs/leagues. However, the scraper shouldn't fatigue the websites with requests.
 4. Is a web page wanted after version 1?
     The idea is to have a PWA that will progress to an Android app.
+
+## Decided
+
+- 2026-12-24: private use now, maybe public later. Public use needs a new review of `docs/SOURCES.md` first.
