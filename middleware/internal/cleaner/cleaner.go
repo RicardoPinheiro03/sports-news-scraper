@@ -48,6 +48,8 @@ type Normalizer interface {
 // Publisher tells the users about a cleaned article. It is best effort.
 type Publisher interface {
 	Completed(ctx context.Context, r news.CompleteResult)
+	// Refill asks for a repair, when it is not known what was saved. It never blocks.
+	Refill()
 }
 
 // Options are the settings. A zero value means the default.
@@ -59,6 +61,9 @@ type Options struct {
 	// IsMissing says that a raw text is missing or broken, so a new try will not help. For
 	// any other error, the article storage counts as away. Nil means never missing.
 	IsMissing func(error) bool
+	// IsTooLarge says that a clean text is over the size limit of the article storage, so a
+	// new try will not help. Nil means never too large.
+	IsTooLarge func(error) bool
 }
 
 // Cleaner runs the workers.
@@ -91,6 +96,9 @@ func New(jobs Jobs, texts Texts, n Normalizer, p Publisher, opts Options, log *s
 	}
 	if opts.IsMissing == nil {
 		opts.IsMissing = func(error) bool { return false }
+	}
+	if opts.IsTooLarge == nil {
+		opts.IsTooLarge = func(error) bool { return false }
 	}
 	return &Cleaner{
 		jobs: jobs, texts: texts, normalizer: n, publisher: p, opts: opts, log: log,
@@ -268,12 +276,20 @@ func (c *Cleaner) clean(ctx context.Context, job news.Job) (f *failure) {
 	var cleanKey *string
 	if len(result.Blocks) > 0 {
 		key, err := c.texts.PutClean(leaseCtx, job.Website, result.Blocks)
+		if err != nil && c.opts.IsTooLarge(err) {
+			return &failure{permanent, "clean text is too large"}
+		}
 		if err != nil {
 			return c.ours(ctx, job, "article storage: clean text not saved", err)
 		}
 		cleanKey = &key
 	}
 	done, err := c.jobs.CompleteJob(leaseCtx, job, result.Title, cleanKey)
+	if err != nil {
+		// Perhaps the database saved it and only its answer was lost. Then no later try tells
+		// the users about it.
+		c.publisher.Refill()
+	}
 	if errors.Is(err, news.ErrRejected) {
 		return &failure{permanent, "database refused the article"}
 	}

@@ -34,8 +34,11 @@ type Texts interface {
 
 // Cache is Redis.
 type Cache interface {
-	Put(ctx context.Context, a news.Visible, blocks []news.Block) error
+	// Put says if the article had a newer time before, so that a feed can miss an article now.
+	Put(ctx context.Context, a news.Visible, blocks []news.Block) (movedDown bool, err error)
 	Remove(ctx context.Context, id int64) error
+	// RunID changes at each start of Redis.
+	RunID(ctx context.Context) (string, error)
 	Ready(ctx context.Context) (bool, error)
 	SetReady(ctx context.Context, at time.Time) error
 	ClearReady(ctx context.Context) error
@@ -68,6 +71,8 @@ type Publisher struct {
 	// untrusted means that Redis has old data, because a write to it failed. The backend must
 	// not use it until the next fill.
 	untrusted atomic.Bool
+	// runID is the run of Redis that the last good fill started with. Only Run uses it.
+	runID string
 }
 
 // New makes a Publisher. Call Run to fill Redis and to repair it.
@@ -123,7 +128,12 @@ func (p *Publisher) Completed(ctx context.Context, r news.CompleteResult) {
 	p.finish(ctx, r.VisibleID, err, events)
 }
 
-// ClubsChanged shows the new clubs of an article to the users.
+// Refill asks for a new fill at the next look, because Redis can be behind the database. Until
+// then, users still read from Redis. It never blocks.
+func (p *Publisher) Refill() { p.refill.Store(true) }
+
+// ClubsChanged shows a visible article again that changed without a cleaning, for example
+// because it has a new club.
 func (p *Publisher) ClubsChanged(ctx context.Context, id int64) {
 	visible, err := p.sync(ctx, id)
 	var events []cache.Event
@@ -176,8 +186,12 @@ func (p *Publisher) sync(ctx context.Context, id int64) (visible bool, err error
 				return fmt.Errorf("clean text of article %d: %w", id, err)
 			}
 		}
-		if err := p.cache.Put(ctx, *v, blocks); err != nil {
+		movedDown, err := p.cache.Put(ctx, *v, blocks)
+		if err != nil {
 			return inCache(err)
+		}
+		if movedDown {
+			p.Refill()
 		}
 		visible = true
 		return nil
@@ -202,17 +216,29 @@ func (p *Publisher) Run(ctx context.Context) error {
 }
 
 func (p *Publisher) look(ctx context.Context) {
-	if !p.refill.Load() {
-		ready, err := p.cache.Ready(ctx)
-		if err != nil {
-			p.log.Warn("Redis does not answer", "error", err)
-			return
-		}
-		if ready {
-			return
-		}
+	needed, err := p.needsFill(ctx)
+	if err != nil {
+		p.log.Warn("Redis does not answer", "error", err)
+		return
 	}
-	p.fill(ctx)
+	if needed {
+		p.fill(ctx)
+	}
+}
+
+func (p *Publisher) needsFill(ctx context.Context) (bool, error) {
+	if p.refill.Load() {
+		return true, nil
+	}
+	runID, err := p.cache.RunID(ctx)
+	if err != nil {
+		return false, err
+	}
+	if runID != p.runID {
+		return true, nil
+	}
+	ready, err := p.cache.Ready(ctx)
+	return !ready, err
 }
 
 // fill writes all recent articles to Redis. It deletes nothing first, so users keep reading.
@@ -233,6 +259,15 @@ func (p *Publisher) fill(ctx context.Context) {
 }
 
 func (p *Publisher) fillAll(ctx context.Context) (int, error) {
+	runID, err := p.cache.RunID(ctx)
+	if err != nil {
+		return 0, inCache(err)
+	}
+	if p.runID != "" && runID != p.runID {
+		// After a crash, Redis can load an old snapshot that is still marked as ready.
+		p.log.Warn("Redis was restarted, so its data can be old")
+		p.untrusted.Store(true)
+	}
 	if p.untrusted.Swap(false) {
 		if err := p.cache.ClearReady(ctx); err != nil {
 			return 0, inCache(err)
@@ -242,15 +277,10 @@ func (p *Publisher) fillAll(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	err = each(ctx, ids, func(ctx context.Context, id int64) error {
-		_, err := p.sync(ctx, id)
-		return err
-	})
-	if err != nil {
-		return 0, err
-	}
 
-	// What else is in Redis can be newer than the list, or gone from the database.
+	// What else is in Redis can be newer than the list, too old for it, or gone from the
+	// database. It comes first: with an old time it could take a place in a feed that belongs
+	// to an article of the list.
 	wanted := make(map[int64]bool, len(ids))
 	for _, id := range ids {
 		wanted[id] = true
@@ -265,15 +295,14 @@ func (p *Publisher) fillAll(ctx context.Context) (int, error) {
 			others = append(others, id)
 		}
 	}
-	err = each(ctx, others, func(ctx context.Context, id int64) error {
-		return p.db.WithVisible(ctx, id, func(ctx context.Context, v *news.Visible) error {
-			if v != nil {
-				return nil
-			}
-			return inCache(p.cache.Remove(ctx, id))
-		})
-	})
-	if err != nil {
+	write := func(ctx context.Context, id int64) error {
+		_, err := p.sync(ctx, id)
+		return err
+	}
+	if err := each(ctx, others, write); err != nil {
+		return 0, err
+	}
+	if err := each(ctx, ids, write); err != nil {
 		return 0, err
 	}
 
@@ -286,7 +315,11 @@ func (p *Publisher) fillAll(ctx context.Context) (int, error) {
 			return 0, inCache(err)
 		}
 	}
-	return len(ids), inCache(p.cache.Publish(ctx, cache.Event{Type: cache.EventReset}))
+	if err := p.cache.Publish(ctx, cache.Event{Type: cache.EventReset}); err != nil {
+		return 0, inCache(err)
+	}
+	p.runID = runID
+	return len(ids), nil
 }
 
 // each calls f for all ids, some at the same time, and stops at the first error.

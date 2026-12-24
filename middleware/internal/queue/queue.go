@@ -32,6 +32,8 @@ type Message struct {
 //   - an error that is news.ErrRejected: the message moves to the queue "failed".
 //   - any other error: the handler is called again later, until it works.
 //
+// Each call has a time limit, and its context ends then. That is a temporary error too.
+//
 // The same message can arrive more than once. The error text goes to the logs and to the
 // queue "failed", so it must not contain article text.
 type Handler func(ctx context.Context, m Message) error
@@ -50,6 +52,7 @@ type Consumer struct {
 
 	firstDelay time.Duration // the wait after the first error. It doubles after each one
 	maxDelay   time.Duration
+	tryLimit   time.Duration // how long one call of a handler may take
 	stopLimit  time.Duration // how long a running handler may continue after a stop
 	exitLimit  time.Duration // how long it may then take to notice its cancelled context
 }
@@ -64,7 +67,7 @@ func New(url string, t Topology, h Handlers, workers int, log *slog.Logger) (*Co
 	return &Consumer{
 		url: url, topology: t, handlers: h, workers: max(workers, 1), log: log,
 		firstDelay: time.Second, maxDelay: 30 * time.Second,
-		stopLimit: 15 * time.Second, exitLimit: 2 * time.Second,
+		tryLimit: 2 * time.Minute, stopLimit: 15 * time.Second, exitLimit: 2 * time.Second,
 	}, nil
 }
 

@@ -43,6 +43,7 @@ type world struct {
 	claims    int
 	retries   []retry
 	completed []news.CompleteResult
+	refills   int
 
 	claimErr, getErr, putErr, completeErr, saveErr error
 	stale                                          bool
@@ -175,6 +176,8 @@ func (w *world) Completed(_ context.Context, r news.CompleteResult) {
 	defer w.mu.Unlock()
 	w.completed = append(w.completed, r)
 }
+
+func (w *world) Refill() { w.set(func() { w.refills++ }) }
 
 func (w *world) start(opts cleaner.Options) (c *cleaner.Cleaner, stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -326,6 +329,57 @@ func TestMissingRawText(t *testing.T) {
 				}
 				if len(w.completed) != 0 {
 					t.Errorf("completed = %v", w.completed)
+				}
+			})
+		})
+	}
+}
+
+func TestTooLargeCleanText(t *testing.T) {
+	errTooLarge := errors.New("too large")
+	for name, tt := range map[string]struct {
+		isTooLarge func(error) bool
+		failed     bool
+	}{
+		"too large":     {func(err error) bool { return errors.Is(err, errTooLarge) }, true},
+		"no IsTooLarge": {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(freeJob(1))
+				w.putErr = fmt.Errorf("save: %w", errTooLarge)
+				_, stop := w.start(cleaner.Options{IsTooLarge: tt.isTooLarge})
+				time.Sleep(time.Second)
+				stop()
+				r := w.rows[0]
+				if tt.failed && (!r.done || r.reason != "clean text is too large" || len(w.retries) != 0) {
+					t.Errorf("row = %+v, retries = %v", r, w.retries)
+				}
+				if !tt.failed && (r.done || len(w.retries) != 1 || w.retries[0].count) {
+					t.Errorf("row = %+v, retries = %v", r, w.retries)
+				}
+			})
+		})
+	}
+}
+
+// The database can have saved the article although it gave an error, so Redis needs a repair.
+func TestUnknownResultAsksForRefill(t *testing.T) {
+	for name, tt := range map[string]struct {
+		err  error
+		want int
+	}{
+		"saved":       {nil, 0},
+		"answer lost": {errors.New("connection cut"), 1},
+		"refused":     {news.ErrRejected, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(freeJob(1))
+				w.completeErr = tt.err
+				w.run(t, time.Second)
+				if w.refills != tt.want {
+					t.Errorf("%d refills, want %d", w.refills, tt.want)
 				}
 			})
 		})

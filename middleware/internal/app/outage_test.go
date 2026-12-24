@@ -1,8 +1,12 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"net/url"
+	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -99,6 +103,55 @@ func TestRedisLosesItsData(t *testing.T) {
 	if !slices.Contains(w.events, "reset 0") {
 		t.Errorf("no message says that Redis was filled again: %q", w.events)
 	}
+}
+
+// ownRedis starts a Redis that only this test uses, so that it can crash.
+func ownRedis(t *testing.T) *url.URL {
+	t.Helper()
+	docker := func(args ...string) string {
+		out, err := exec.CommandContext(t.Context(), "docker", args...).Output()
+		if err != nil {
+			t.Fatalf("docker %s: %v", args[0], err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	// The same image as in compose.test.yaml. Without --save, only the test makes a snapshot.
+	// DEBUG CRASH-AND-RECOVER needs the full path of the program.
+	id := docker("run", "--detach", "--rm", "--publish", "127.0.0.1::6379", "redis:8-alpine",
+		"/usr/local/bin/redis-server", "--save", "", "--enable-debug-command", "yes")
+	t.Cleanup(func() {
+		if err := exec.CommandContext(context.Background(), "docker", "rm", "--force", "--volumes", id).Run(); err != nil {
+			t.Errorf("remove the Redis container: %v", err)
+		}
+	})
+	addr := docker("port", id, "6379/tcp")
+	for limit := time.Now().Add(patience); ; time.Sleep(50 * time.Millisecond) {
+		out, _ := exec.CommandContext(t.Context(), "docker", "exec", id, "redis-cli", "ping").Output()
+		if strings.TrimSpace(string(out)) == "PONG" {
+			return &url.URL{Scheme: "redis", Host: addr}
+		}
+		if time.Now().After(limit) {
+			t.Fatal("the own Redis does not start")
+		}
+	}
+}
+
+// Redis crashes and loads an old snapshot, which is still marked as ready.
+func TestRedisCrashes(t *testing.T) {
+	t.Parallel()
+	w := newWorldWithRedis(t, ownRedis(t))
+	app := w.start()
+	app.waitReady(200)
+	w.publish(w.news(0, 3)...)
+	w.settled(3)
+	w.must(w.redis.Save(t.Context()).Err())
+	w.publish(w.news(3, 6)...)
+	w.settled(6)
+
+	// It ends without an answer, so an error is normal.
+	_ = w.redis.Do(t.Context(), "DEBUG", "CRASH-AND-RECOVER", "0").Err()
+	w.waitLog("Redis was restarted")
+	w.finished(6, app)
 }
 
 func TestMiddlewareStopsInTheMiddle(t *testing.T) {

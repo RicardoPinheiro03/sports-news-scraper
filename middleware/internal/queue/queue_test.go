@@ -401,6 +401,38 @@ func TestTemporaryErrorIsTriedAgain(t *testing.T) {
 	}
 }
 
+func TestTryThatHangsIsTriedAgain(t *testing.T) {
+	b := newBroker(t)
+	var calls atomic.Int32
+	r := b.startConnected(Handlers{Article: func(ctx context.Context, _ Message) error {
+		switch calls.Add(1) {
+		case 1:
+			<-ctx.Done()
+			return ctx.Err()
+		case 2:
+			<-ctx.Done()
+			// Also when the handler blames the message.
+			return fmt.Errorf("%w: %w", news.ErrRejected, ctx.Err())
+		default:
+			return ctx.Err() // each try has its own limit
+		}
+	}}, 1, func(c *Consumer) {
+		if c.tryLimit != 2*time.Minute {
+			t.Errorf("the default limit is %v", c.tryLimit)
+		}
+		c.tryLimit = 200 * time.Millisecond
+	})
+	b.publish("article.abola", "one")
+	eventually(t, "the 3rd try", func() bool { return calls.Load() == 3 })
+	r.stop()
+	if n := b.ready(b.topology.Raw) + b.ready(b.topology.Failed); n != 0 || calls.Load() != 3 {
+		t.Errorf("%d messages are left after %d calls", n, calls.Load())
+	}
+	if log := b.logs.String(); strings.Count(log, "message not saved yet") != 2 || strings.Contains(log, "not connected") {
+		t.Error("the log does not show two normal new tries")
+	}
+}
+
 func TestStopLetsARunningHandlerFinish(t *testing.T) {
 	b := newBroker(t)
 	started, release := make(chan struct{}, 5), make(chan struct{})

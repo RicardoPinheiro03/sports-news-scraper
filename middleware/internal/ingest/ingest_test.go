@@ -68,6 +68,8 @@ func (f *fakes) ClubsChanged(_ context.Context, id int64) {
 	f.calls = append(f.calls, fmt.Sprintf("announce %d", id))
 }
 
+func (f *fakes) Refill() { f.calls = append(f.calls, "refill") }
+
 func (f *fakes) ingest() *Ingest {
 	return New(f, f, f, func() { f.calls = append(f.calls, "wake cleaner") },
 		func() time.Time { return time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC) },
@@ -102,6 +104,8 @@ func TestArticle(t *testing.T) {
 			[]string{readKey, "save row", "announce 7"}},
 		"a new club and a new text": {free, fakes{found: true, key: &other, result: news.SaveResult{ID: 7, NeedsCleaning: true, Announce: true}}, &textKey,
 			[]string{readKey, "save text", "save row", "wake cleaner", "announce 7"}},
+		"free before, now premium": {premium, fakes{found: true, key: &textKey, result: news.SaveResult{ID: 7, NeedsCleaning: true, Announce: true}}, nil,
+			[]string{"save row", "wake cleaner", "announce 7"}},
 		"premium": {premium, fakes{result: news.SaveResult{ID: 7, NeedsCleaning: true}}, nil,
 			[]string{"save row", "wake cleaner"}},
 	}
@@ -137,9 +141,11 @@ func TestArticleErrors(t *testing.T) {
 		"broken message":       {`{`, fakes{}, news.ErrRejected, nil},
 		"database at the read": {free, fakes{keyErr: away}, away, []string{readKey}},
 		"storage, so no row":   {free, fakes{textErr: away}, away, []string{readKey, "save text"}},
+		"text too large":       {free, fakes{textErr: fmt.Errorf("save: %w", textstore.ErrTooLarge)}, news.ErrRejected, []string{readKey, "save text"}},
+		// The row can be saved, so Redis needs a repair.
 		"database at the save, so no message to others": {
 			free, fakes{saveErr: away, result: news.SaveResult{ID: 7, NeedsCleaning: true, Announce: true}}, away,
-			[]string{readKey, "save text", "save row"},
+			[]string{readKey, "save text", "save row", "refill"},
 		},
 	}
 	for name, tt := range tests {

@@ -40,6 +40,10 @@ var ErrNotFound = errors.New("the text is not in the storage")
 // new try will not help.
 var ErrCorrupt = errors.New("the text in the storage is broken")
 
+// ErrTooLarge means that the text is over the size limit, so it was not saved. A new try will
+// not help.
+var ErrTooLarge = errors.New("the text is too large")
+
 var keyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*/(raw|clean)/([0-9a-f]{64})$`)
 
 // Config is the address of the storage and the sign-in for it.
@@ -81,7 +85,8 @@ func newStore(cfg Config, timeout time.Duration) (*Store, error) {
 // RawKey is the key of a raw text. The same text on the same website has the same key.
 func RawKey(website, content string) string { return key(website, rawKind, []byte(content)) }
 
-// PutRaw saves the HTML from the scraper. Saving the same text again changes nothing.
+// PutRaw saves the HTML from the scraper. Saving the same text again changes nothing. A text
+// over the size limit gives ErrTooLarge.
 func (s *Store) PutRaw(ctx context.Context, website, content string) (string, error) {
 	return s.put(ctx, website, rawKind, "text/plain; charset=utf-8", []byte(content))
 }
@@ -92,7 +97,7 @@ func (s *Store) GetRaw(ctx context.Context, key string) (string, error) {
 	return string(data), err
 }
 
-// PutClean saves the clean text of an article.
+// PutClean saves the clean text of an article. A text over the size limit gives ErrTooLarge.
 func (s *Store) PutClean(ctx context.Context, website string, blocks []news.Block) (string, error) {
 	data, err := marshalClean(blocks)
 	if err != nil {
@@ -125,7 +130,7 @@ func (s *Store) put(ctx context.Context, website, kind, contentType string, data
 		return "", errors.New("the website name can't be a folder")
 	}
 	if len(data) > maxObjectSize {
-		return "", fmt.Errorf("the text has %d bytes, more than %d", len(data), maxObjectSize)
+		return "", fmt.Errorf("%w: %d bytes, more than %d", ErrTooLarge, len(data), maxObjectSize)
 	}
 	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: &s.bucket, Key: &k, ContentType: &contentType, Body: bytes.NewReader(data),

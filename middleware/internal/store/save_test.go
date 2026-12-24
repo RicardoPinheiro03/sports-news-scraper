@@ -89,6 +89,7 @@ func TestSaveRawChangedArticle(t *testing.T) {
 	changes := map[string]func(*news.Raw) *string{
 		"title":   func(a *news.Raw) *string { a.Title = "Raw new"; return new("abola/raw/1") },
 		"text":    func(*news.Raw) *string { return new("abola/raw/2") },
+		"no text": func(*news.Raw) *string { return nil },
 		"premium": func(a *news.Raw) *string { a.IsPremium = new(true); return nil },
 		"unknown": func(a *news.Raw) *string { a.IsPremium = nil; return new("abola/raw/1") },
 	}
@@ -102,12 +103,19 @@ func TestSaveRawChangedArticle(t *testing.T) {
 			a.Section, a.PublishedAt = nil, new(base.Add(time.Second))
 			res, err := s.SaveRaw(t.Context(), a, key)
 			must(t, err)
-			equal(t, "result", res, news.SaveResult{ID: id, NeedsCleaning: true})
+			hidden := name == "premium" || name == "unknown" || name == "no text"
+			equal(t, "result", res, news.SaveResult{ID: id, NeedsCleaning: true, Announce: hidden})
 			equal(t, "status", status(t, s, id), "raw")
 
 			v := visible(t, s, id)
 			equal(t, "old title", v.Title, "Clean "+name)
-			equal(t, "old text", *v.CleanTextKey, "abola/clean/1")
+			if hidden {
+				if v.CleanTextKey != nil {
+					t.Errorf("users still see the old text %s", *v.CleanTextKey)
+				}
+			} else {
+				equal(t, "old text", same(v.CleanTextKey, new("abola/clean/1")), true)
+			}
 			equal(t, "updated", v.UpdatedAt, a.SeenAt)
 			equal(t, "first seen", v.FirstSeenAt, base.Add(time.Minute))
 			equal(t, "published", *v.PublishedAt, base.Add(time.Second))
@@ -123,6 +131,27 @@ func TestSaveRawChangedArticle(t *testing.T) {
 			equal(t, "new title", visible(t, s, id).Title, "New "+name)
 		})
 	}
+}
+
+func TestSaveRawAnnouncesOnlyAVisibleArticle(t *testing.T) {
+	s := newStore(t)
+	a := article("abola", "1")
+	id := save(t, s, a).ID
+	a.IsPremium = new(true)
+	res, err := s.SaveRaw(t.Context(), a, nil)
+	must(t, err)
+	equal(t, "result", res, news.SaveResult{ID: id, NeedsCleaning: true})
+}
+
+func TestSaveRawKeepsTheTextWhenAnOldMessageIsPremium(t *testing.T) {
+	s := newStore(t)
+	a := article("abola", "1")
+	id := saveClean(t, s, a, "Clean").VisibleID
+	a.IsPremium, a.SeenAt = new(true), a.SeenAt.Add(-time.Second)
+	res, err := s.SaveRaw(t.Context(), a, nil)
+	must(t, err)
+	equal(t, "result", res, news.SaveResult{ID: id})
+	equal(t, "text", same(visible(t, s, id).CleanTextKey, new("abola/clean/1")), true)
 }
 
 func TestSaveRawIgnoresAnOlderVersion(t *testing.T) {

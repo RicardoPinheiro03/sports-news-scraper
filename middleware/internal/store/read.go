@@ -14,6 +14,9 @@ import (
 // it. No other WithVisible for this id runs until f returns, in any pod. So when f writes to
 // Redis, the last writer always has the newest version. An error of f is given back as it is.
 //
+// The context of f ends after 45 seconds, because PostgreSQL closes a transaction that does
+// nothing for longer than 60 seconds, and then the lock is gone.
+//
 // f must not call the Store: it holds one connection, and could wait forever for a second.
 func (s *Store) WithVisible(ctx context.Context, id int64, f func(context.Context, *news.Visible) error) error {
 	var fErr error
@@ -25,7 +28,9 @@ func (s *Store) WithVisible(ctx context.Context, id int64, f func(context.Contex
 		if err != nil {
 			return err
 		}
-		fErr = f(ctx, v)
+		limited, cancel := context.WithTimeout(ctx, s.visibleLimit)
+		defer cancel()
+		fErr = f(limited, v)
 		return fErr
 	})
 	if fErr != nil {

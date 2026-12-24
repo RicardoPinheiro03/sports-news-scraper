@@ -1,6 +1,7 @@
 -- Saves one article and its place in the feeds.
 -- ARGV: key prefix, id, member (id with 19 digits), score, card (JSON), feed size, club feed
 -- size, clubs...
+-- Returns 1 when the article was in a feed with a higher score, and otherwise 0.
 -- Redis is one instance, so the script may use keys that are not in KEYS.
 local prefix, id, member, score, card = ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5]
 local feed_size, club_size = tonumber(ARGV[6]), tonumber(ARGV[7])
@@ -29,6 +30,15 @@ for _, club in ipairs(old_clubs) do
   if not is_new[club] then redis.call('ZREM', club_feed(club), member) end
 end
 
+-- An article has the same score in all its feeds, but it can be only in some of them.
+local moved_down = 0
+local function check_place(feed)
+  local old = redis.call('ZSCORE', feed, member)
+  if old and tonumber(old) > tonumber(score) then moved_down = 1 end
+end
+check_place(main)
+for i = 8, #ARGV do check_place(club_feed(ARGV[i])) end
+
 local dropped = {}
 for _, feed in ipairs(feeds) do
   redis.call('ZADD', feed[1], score, member)
@@ -49,4 +59,4 @@ for old in pairs(dropped) do
   end
   if not used then redis.call('DEL', article(name)) end
 end
-return 1
+return moved_down

@@ -15,6 +15,8 @@ import (
 var migrationFiles embed.FS
 
 // Migrate brings the tables to the newest version. Many pods can call it at the same time.
+// A pod that waits too long for the migration of another one gets a temporary error, and
+// must try again.
 func (s *Store) Migrate(ctx context.Context) error {
 	files, err := fs.Sub(migrationFiles, "migrations")
 	if err != nil {
@@ -70,6 +72,10 @@ func runMigration(ctx context.Context, conn *pgx.Conn, files fs.FS, name string)
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING`, version)
 		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		// A migration of a large table can be slow. The setting ends with the transaction.
+		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0`); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, string(script))

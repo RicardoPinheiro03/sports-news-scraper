@@ -57,7 +57,7 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger, listener net.
 	}, time.Now, log)
 	clean := cleaner.New(c.db, c.texts, c.normalizer, publisher, cleaner.Options{
 		Workers: cfg.CleanWorkers, MaxAttempts: cfg.CleanAttempts,
-		Lease: cfg.CleanLease, Poll: cfg.CleanPoll, IsMissing: isMissing,
+		Lease: cfg.CleanLease, Poll: cfg.CleanPoll, IsMissing: isMissing, IsTooLarge: isTooLarge,
 	}, log)
 	in := ingest.New(c.db, c.texts, publisher, clean.Wake, time.Now, log)
 	consumer, err := queue.New(cfg.RabbitMQURL, cfg.Topology,
@@ -117,6 +117,8 @@ func RetryFailed(ctx context.Context, cfg config.Config) (int, error) {
 func isMissing(err error) bool {
 	return errors.Is(err, textstore.ErrNotFound) || errors.Is(err, textstore.ErrCorrupt)
 }
+
+func isTooLarge(err error) bool { return errors.Is(err, textstore.ErrTooLarge) }
 
 // clients are the connections to the other parts.
 type clients struct {

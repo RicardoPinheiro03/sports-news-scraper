@@ -27,6 +27,33 @@ func TestWithVisibleGivesBackTheError(t *testing.T) {
 	visible(t, s, 1)
 }
 
+func TestWithVisibleLimitsTheFunction(t *testing.T) {
+	s := newStore(t)
+	idle, err := time.ParseDuration(serverSettings["idle_in_transaction_session_timeout"])
+	must(t, err)
+	must(t, s.WithVisible(t.Context(), 1, func(ctx context.Context, _ *news.Visible) error {
+		end, ok := ctx.Deadline()
+		if left := time.Until(end); !ok || left < 40*time.Second || left > idle-10*time.Second {
+			t.Errorf("the function has %v (limit: %v), PostgreSQL waits %v", left, ok, idle)
+		}
+		return nil
+	}))
+
+	s.visibleLimit = 20 * time.Millisecond
+	err = s.WithVisible(t.Context(), 1, func(ctx context.Context, _ *news.Visible) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Second):
+			return errors.New("the limit did not work")
+		}
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v, want the end of the limit", err)
+	}
+	visible(t, s, 1) // the lock is free again
+}
+
 func TestWithVisibleRunsOneAtATimeWithFreshData(t *testing.T) {
 	s := newStore(t)
 	a := article("abola", "1")
@@ -41,9 +68,9 @@ func TestWithVisibleRunsOneAtATimeWithFreshData(t *testing.T) {
 		order = append(order, v.Title)
 	}
 	second := make(chan error, 1)
-	must(t, s.WithVisible(t.Context(), id, func(ctx context.Context, v *news.Visible) error {
+	must(t, s.WithVisible(t.Context(), id, func(_ context.Context, v *news.Visible) error {
 		go func() {
-			second <- s.WithVisible(ctx, id, func(_ context.Context, v *news.Visible) error {
+			second <- s.WithVisible(t.Context(), id, func(_ context.Context, v *news.Visible) error {
 				saw(v)
 				return nil
 			})

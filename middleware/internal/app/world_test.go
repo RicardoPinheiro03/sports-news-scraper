@@ -93,6 +93,13 @@ func service(name, fallback string) *url.URL {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	redisURL := service("TEST_REDIS_URL", "redis://127.0.0.1:56379")
+	redisURL.Path = "/7"
+	return newWorldWithRedis(t, redisURL)
+}
+
+func newWorldWithRedis(t *testing.T, redisURL *url.URL) *world {
+	t.Helper()
 	w := &world{t: t, logs: &logs{}}
 	prefix := "app-" + strings.ToLower(rand.Text())
 	t.Cleanup(func() {
@@ -127,8 +134,6 @@ func newWorld(t *testing.T) *world {
 	w.cfg.DatabaseURL, w.postgresProxy = through(postgres)
 	rabbit := service("TEST_RABBITMQ_URL", "amqp://guest:guest@127.0.0.1:55672/")
 	w.cfg.RabbitMQURL, w.rabbitProxy = through(rabbit)
-	redisURL := service("TEST_REDIS_URL", "redis://127.0.0.1:56379")
-	redisURL.Path = "/7"
 	w.cfg.RedisURL, w.redisProxy = through(redisURL)
 	storage := service("TEST_S3_ENDPOINT", "http://127.0.0.1:53900")
 	w.cfg.S3Endpoint, w.storageProxy = through(storage)

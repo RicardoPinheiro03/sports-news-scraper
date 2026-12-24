@@ -118,7 +118,7 @@ func article(id int64, minute int, clubs ...string) news.Visible {
 
 func put(t *testing.T, f fixture, a news.Visible) {
 	t.Helper()
-	if err := f.Put(t.Context(), a, nil); err != nil {
+	if _, err := f.Put(t.Context(), a, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -187,7 +187,7 @@ func TestPutCard(t *testing.T) {
 	a := article(42, 0, "benfica", "porto")
 	a.Title, a.Section, a.IsPremium, a.PublishedAt = `Golo <b> & "ção"`, &section, &premium, &published
 	blocks := []news.Block{{Type: news.Paragraph, Text: "a < b"}, {Type: news.List, Ordered: true, Items: []string{"x"}}}
-	if err := f.Put(t.Context(), a, blocks); err != nil {
+	if _, err := f.Put(t.Context(), a, blocks); err != nil {
 		t.Fatal(err)
 	}
 	value, err := f.raw.Get(t.Context(), f.prefix+"article:42").Result()
@@ -274,6 +274,44 @@ func TestTrim(t *testing.T) {
 	put(t, f, article(8, 8, "benfica")) // now 1 leaves its last feed
 	if f.has(t, 1) || !f.has(t, 7) {
 		t.Error("the wrong card was deleted")
+	}
+}
+
+func TestPutSaysMovedDown(t *testing.T) {
+	f := setup(t, 1, 1)
+	put(t, f, article(2, 5, "benfica"))
+	for _, step := range []struct {
+		name string
+		a    news.Visible
+		want bool
+	}{
+		{"not there", article(1, 9, "porto"), false},
+		{"same time", article(1, 9, "porto"), false},
+		{"newer", article(1, 10, "porto"), false},
+		{"older", article(1, 4, "porto"), true},
+		{"another article, same time", article(2, 5, "benfica"), false},
+	} {
+		got, err := f.Put(t.Context(), step.a, nil)
+		if err != nil || got != step.want {
+			t.Errorf("%s: %v, %v, want %v", step.name, got, err, step.want)
+		}
+	}
+	put(t, f, article(3, 20)) // now 2 is only in the feed of its club
+	same(t, "feed", f.feed(t, ""), members(3))
+	if got, err := f.Put(t.Context(), article(2, 1, "benfica"), nil); err != nil || !got {
+		t.Errorf("older in the feed of a club: %v, %v", got, err)
+	}
+}
+
+func TestRunID(t *testing.T) {
+	f := setup(t, 1, 1)
+	first, err := f.RunID(t.Context())
+	if err != nil || len(first) != 40 {
+		t.Fatalf("run id = %q, %v", first, err)
+	}
+	// Another connection to the same run gives the same id.
+	if info := f.raw.Info(t.Context(), "server").Val(); !strings.Contains(info, "run_id:"+first+"\r\n") {
+		t.Errorf("%q is not the run id of the server", first)
 	}
 }
 
@@ -386,7 +424,7 @@ func TestParallelPut(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, id := range rand.Perm(100) {
 		wg.Go(func() {
-			if err := f.Put(context.Background(), article(int64(id+1), id+1, fmt.Sprint("club", id%5)), nil); err != nil {
+			if _, err := f.Put(context.Background(), article(int64(id+1), id+1, fmt.Sprint("club", id%5)), nil); err != nil {
 				t.Error(err)
 			}
 		})
@@ -416,7 +454,7 @@ func TestMarshalError(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = c.Close() }()
-	if err := c.Put(t.Context(), article(1, 1), []news.Block{{}}); !errors.Is(err, bad) {
+	if _, err := c.Put(t.Context(), article(1, 1), []news.Block{{}}); !errors.Is(err, bad) {
 		t.Errorf("got %v", err)
 	}
 }
@@ -430,8 +468,10 @@ func TestRedisAway(t *testing.T) {
 	ctx := t.Context()
 	_, readyErr := c.Ready(ctx)
 	_, idsErr := c.IDs(ctx)
+	_, putErr := c.Put(ctx, article(1, 1), nil)
+	_, runErr := c.RunID(ctx)
 	for name, err := range map[string]error{
-		"Put": c.Put(ctx, article(1, 1), nil), "Remove": c.Remove(ctx, 1), "Ready": readyErr, "IDs": idsErr,
+		"Put": putErr, "RunID": runErr, "Remove": c.Remove(ctx, 1), "Ready": readyErr, "IDs": idsErr,
 		"SetReady": c.SetReady(ctx, base), "ClearReady": c.ClearReady(ctx),
 		"Publish": c.Publish(ctx, cache.Event{Type: cache.EventReset}), "Ping": c.Ping(ctx),
 	} {

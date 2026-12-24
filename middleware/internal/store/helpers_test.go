@@ -58,6 +58,20 @@ func newDatabase(t *testing.T) string {
 	return u.String()
 }
 
+// withSettings adds names and values to the query of a database URL.
+func withSettings(t *testing.T, databaseURL string, pairs ...string) string {
+	t.Helper()
+	u, err := url.Parse(databaseURL)
+	must(t, err)
+	q := u.Query()
+	for pair := range slices.Chunk(pairs, 2) {
+		q.Set(pair[0], pair[1])
+	}
+	// pgx does not read a plus sign as a space.
+	u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
+	return u.String()
+}
+
 func open(t *testing.T, databaseURL string) *Store {
 	t.Helper()
 	s, err := Open(t.Context(), databaseURL, 10)

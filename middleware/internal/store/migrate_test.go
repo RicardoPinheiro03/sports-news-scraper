@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/sync/errgroup"
+
+	"github.com/RicardoPinheiro03/sports-news-scraper/middleware/internal/news"
 )
 
 // catalog describes every table, column, constraint, index and view, one per line.
@@ -116,6 +118,34 @@ func TestMigrateKeepsNothingOfABrokenFile(t *testing.T) {
 	// The lock is free again, so the repaired file works.
 	files["0002_broken.sql"] = &fstest.MapFile{Data: []byte(`CREATE TABLE half ();`)}
 	must(t, s.migrate(t.Context(), files))
+}
+
+func TestSlowMigrationIsNotStopped(t *testing.T) {
+	s := open(t, withSettings(t, newDatabase(t), "statement_timeout", "200ms"))
+	files := fstest.MapFS{"0001_slow.sql": {Data: []byte(`SELECT pg_sleep(0.6); CREATE TABLE slow ();`)}}
+	must(t, s.migrate(t.Context(), files))
+	equal(t, "slow exists", query[bool](t, s, `SELECT to_regclass('slow') IS NOT NULL`), true)
+}
+
+func TestMigrateDoesNotWaitForeverForAnotherPod(t *testing.T) {
+	database := newDatabase(t)
+	other := connect(t, database)
+	_, err := other.Exec(t.Context(), `SELECT pg_advisory_lock($1, 0)`, int32(lockMigration))
+	must(t, err)
+
+	s := open(t, withSettings(t, database, "lock_timeout", "100ms"))
+	var pg *pgconn.PgError
+	if err := s.Migrate(t.Context()); !errors.As(err, &pg) || pg.Code != "55P03" || errors.Is(err, news.ErrRejected) {
+		t.Fatalf("got %v, want a temporary error", err)
+	}
+	must(t, other.Close(t.Context()))
+	// The server frees the lock a moment after the other pod is gone.
+	for range 50 {
+		if err = s.Migrate(t.Context()); err == nil {
+			break
+		}
+	}
+	must(t, err)
 }
 
 func TestMigrateRefusesAFileWithoutNumber(t *testing.T) {

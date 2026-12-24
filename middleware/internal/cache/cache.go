@@ -92,6 +92,21 @@ func (c *Cache) Close() error { return c.redis.Close() }
 // Ping checks the connection.
 func (c *Cache) Ping(ctx context.Context) error { return c.redis.Ping(ctx).Err() }
 
+// RunID is a random id that Redis makes at each start. So another id means that Redis was
+// restarted, and perhaps loaded an old snapshot.
+func (c *Cache) RunID(ctx context.Context) (string, error) {
+	info, err := c.redis.Info(ctx, "server").Result()
+	if err != nil {
+		return "", fmt.Errorf("redis: read the run id: %w", err)
+	}
+	for line := range strings.Lines(info) {
+		if id, ok := strings.CutPrefix(strings.TrimSpace(line), "run_id:"); ok && id != "" {
+			return id, nil
+		}
+	}
+	return "", errors.New("redis: the server gives no run id")
+}
+
 // card is the value of an article key, see redis-article.schema.json.
 type card struct {
 	ID          int64           `json:"id"`
@@ -145,19 +160,23 @@ func member(id int64) string { return fmt.Sprintf("%019d", id) }
 // Put saves an article and its place in the feeds, in one step. Articles that are now too
 // old for every feed are deleted, and this can be the article itself. Blocks is nil when the
 // article has no text.
-func (c *Cache) Put(ctx context.Context, a news.Visible, blocks []news.Block) error {
+//
+// movedDown is true when the article had a newer time before. Then a full feed can miss an
+// article: one that was trimmed before, and is now newer than this one.
+func (c *Cache) Put(ctx context.Context, a news.Visible, blocks []news.Block) (movedDown bool, err error) {
 	value, err := c.marshal(a, blocks)
 	if err != nil {
-		return fmt.Errorf("redis: article %d: %w", a.ID, err)
+		return false, fmt.Errorf("redis: article %d: %w", a.ID, err)
 	}
 	args := []any{c.opts.Prefix, a.ID, member(a.ID), a.SortAt.UnixMilli(), value, c.opts.FeedSize, c.opts.ClubSize}
 	for _, club := range a.Clubs {
 		args = append(args, club)
 	}
-	if err := putScript.Run(ctx, c.redis, nil, args...).Err(); err != nil {
-		return fmt.Errorf("redis: put article %d: %w", a.ID, err)
+	moved, err := putScript.Run(ctx, c.redis, nil, args...).Int()
+	if err != nil {
+		return false, fmt.Errorf("redis: put article %d: %w", a.ID, err)
 	}
-	return nil
+	return moved == 1, nil
 }
 
 // Remove deletes an article and its place in every feed. A missing article is not an error.

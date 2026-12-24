@@ -35,19 +35,23 @@ var (
 type world struct {
 	mu       sync.Mutex
 	articles map[int64]news.Visible // the database
+	unlisted []int64                // articles that are too old for CachedIDs
 	textErr  map[string]error       // the article storage
 	cards    map[int64][]news.Block // Redis
 	ready    bool
 	events   []cache.Event
-	fills    int // calls of CachedIDs
-	log      bytes.Buffer
+	fills    int    // calls of CachedIDs
+	runID    string // changes when Redis starts again
+	// movedDown is the answer of Put.
+	movedDown bool
+	log       bytes.Buffer
 
 	dbErr, cacheErr, publishErr error
 	onPut                       func(id int64) // called without the lock
 }
 
 func newWorld(ids ...int64) *world {
-	w := &world{articles: map[int64]news.Visible{}, textErr: map[string]error{}, cards: map[int64][]news.Block{}}
+	w := &world{articles: map[int64]news.Visible{}, textErr: map[string]error{}, cards: map[int64][]news.Block{}, runID: "run 1"}
 	for _, id := range ids {
 		key := fmt.Sprint("abola/clean/", id)
 		w.articles[id] = news.Visible{ID: id, Title: "SECRET", CleanTextKey: &key}
@@ -85,7 +89,8 @@ func (w *world) CachedIDs(context.Context, int, int) ([]int64, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.fills++
-	return slices.Collect(maps.Keys(w.articles)), w.dbErr
+	ids := slices.Collect(maps.Keys(w.articles))
+	return slices.DeleteFunc(ids, func(id int64) bool { return slices.Contains(w.unlisted, id) }), w.dbErr
 }
 
 func (w *world) GetClean(_ context.Context, key string) ([]news.Block, error) {
@@ -94,17 +99,23 @@ func (w *world) GetClean(_ context.Context, key string) ([]news.Block, error) {
 	return []news.Block{{Type: news.Paragraph, Text: key}}, cmp.Or(w.textErr[key], w.textErr["all"])
 }
 
-func (w *world) Put(ctx context.Context, a news.Visible, blocks []news.Block) error {
+func (w *world) Put(ctx context.Context, a news.Visible, blocks []news.Block) (bool, error) {
 	if w.onPut != nil {
 		w.onPut(a.ID)
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if err := errors.Join(ctx.Err(), w.cacheErr); err != nil {
-		return err
+		return false, err
 	}
 	w.cards[a.ID] = blocks
-	return nil
+	return w.movedDown, nil
+}
+
+func (w *world) RunID(context.Context) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.runID, w.cacheErr
 }
 
 func (w *world) Remove(_ context.Context, id int64) error {
@@ -302,6 +313,115 @@ func TestFillAfterRedisLostItsData(t *testing.T) {
 	})
 }
 
+// Redis crashes and loads an old snapshot, which is still marked as ready.
+func TestRedisRestartsWithAnOldSnapshot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(1, 2)
+		w.onPut = func(int64) {
+			w.set(func() {
+				if w.ready {
+					t.Error("the old data is still marked as ready during the fill")
+				}
+			})
+		}
+		_, stop := w.start(t)
+		w.wantEvents(t, reset)
+		w.set(func() {
+			w.runID = "run 2"
+			delete(w.cards, 2)
+			w.textErr["all"] = errAway // so the first tries fail
+		})
+		time.Sleep(time.Minute)
+		w.check(t, false, 1) // nobody may read the old data
+		w.wantEvents(t)
+		w.set(func() { clear(w.textErr) })
+		time.Sleep(31 * time.Second)
+		w.check(t, true, 1, 2)
+		w.wantEvents(t, reset)
+		var fills int
+		w.set(func() { fills = w.fills })
+		time.Sleep(5 * time.Minute)
+		stop()
+		if w.fills != fills {
+			t.Errorf("%d fills after the good one", w.fills-fills)
+		}
+	})
+}
+
+// The fill remembers the run that it started with, not the one that it ended with.
+func TestRedisRestartsDuringAFill(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(1)
+		w.onPut = func(int64) { w.set(func() { w.runID = "run 2" }) }
+		_, stop := w.start(t)
+		time.Sleep(5 * time.Minute)
+		stop()
+		if w.fills != 2 {
+			t.Errorf("%d fills, want 2", w.fills)
+		}
+	})
+}
+
+func TestConnectionCutNeedsNoFill(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(1)
+		_, stop := w.start(t)
+		w.set(func() { w.cacheErr = errAway })
+		time.Sleep(5 * time.Minute)
+		w.set(func() { w.cacheErr = nil })
+		time.Sleep(5 * time.Minute)
+		w.check(t, true, 1)
+		stop()
+		if w.fills != 1 {
+			t.Errorf("%d fills, want 1", w.fills)
+		}
+	})
+}
+
+func TestRefill(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(1)
+		p, stop := w.start(t)
+		w.set(func() { w.articles[2] = news.Visible{ID: 2} }) // saved, but the answer was lost
+		p.Refill()
+		synctest.Wait()
+		w.check(t, true, 1) // users still read
+		time.Sleep(31 * time.Second)
+		w.check(t, true, 1, 2)
+
+		// The database is away for long, and each job asks again.
+		w.set(func() { w.dbErr, w.fills = errAway, 0 })
+		for range 600 {
+			p.Refill()
+			time.Sleep(time.Second)
+		}
+		w.check(t, true, 1, 2)
+		w.set(func() {
+			if w.fills < 19 || w.fills > 21 {
+				t.Errorf("%d tries in 10 minutes, want one for each 30 seconds", w.fills)
+			}
+		})
+		stop()
+	})
+}
+
+// An article that moves down can leave a gap in a full feed.
+func TestMovedDownCausesFill(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(1)
+		p, stop := w.start(t)
+		w.set(func() { w.movedDown = true })
+		p.Completed(context.Background(), news.CompleteResult{VisibleID: 1, Changed: true})
+		w.set(func() { w.movedDown = false })
+		w.check(t, true, 1)
+		time.Sleep(5 * time.Minute)
+		stop()
+		if w.fills != 2 {
+			t.Errorf("%d fills, want 2", w.fills)
+		}
+	})
+}
+
 func TestRedisAway(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(1)
@@ -467,39 +587,52 @@ func TestStopDuringFill(t *testing.T) {
 	})
 }
 
-// The same work with the real Redis.
-func TestWithRedis(t *testing.T) {
+// openRedis gives the real Redis, with room for 2 articles, and 1 for each club.
+func openRedis(t *testing.T) (c *cache.Cache, raw *redis.Client, prefix string) {
+	t.Helper()
 	url := cmp.Or(os.Getenv("TEST_REDIS_URL"), "redis://127.0.0.1:56379")
-	prefix := fmt.Sprintf("test-publish-%x:", rand.Uint64())
+	prefix = fmt.Sprintf("test-publish-%x:", rand.Uint64())
 	c, err := cache.New(url, cache.Options{Prefix: prefix, FeedSize: 2, ClubSize: 1, Marshal: func(b []news.Block) (json.RawMessage, error) { return json.Marshal(b) }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = c.Close() }()
 	opts, err := redis.ParseURL(url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := redis.NewClient(opts)
-	defer func() { _ = raw.Close() }()
-	defer func() {
+	raw = redis.NewClient(opts)
+	t.Cleanup(func() {
 		keys, _ := raw.Keys(context.Background(), prefix+"*").Result()
 		raw.Del(context.Background(), append(keys, prefix+"ready")...)
-	}()
+		_ = raw.Close()
+		_ = c.Close()
+	})
+	return c, raw, prefix
+}
+
+// The same work with the real Redis.
+func TestWithRedis(t *testing.T) {
+	c, raw, prefix := openRedis(t)
 	sub := raw.Subscribe(t.Context(), prefix+"events")
 	defer func() { _ = sub.Close() }()
 	if _, err := sub.Receive(t.Context()); err != nil {
 		t.Fatalf("Redis of compose.test.yaml is needed: %v", err)
 	}
 
-	w := newWorld(1, 2, 3)
+	w := newWorld(1, 2, 3, 4)
 	for id, a := range w.articles {
 		a.SortAt = time.UnixMilli(id * 1000)
 		a.Clubs = []string{"porto"}
 		w.articles[id] = a
 	}
-	if err := c.Put(t.Context(), news.Visible{ID: 50, SortAt: time.UnixMilli(1)}, nil); err != nil {
-		t.Fatal(err)
+	// Redis has article 1 with an old, much newer time, and one that is gone.
+	w.unlisted = []int64{1, 2}
+	outdated := w.articles[1]
+	outdated.SortAt = time.UnixMilli(9000)
+	for _, a := range []news.Visible{outdated, {ID: 50, SortAt: time.UnixMilli(1)}} {
+		if _, err := c.Put(t.Context(), a, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	p := publish.New(w, w, c, publish.Options{IsMissing: func(error) bool { return false }}, time.Now, slog.New(slog.NewTextHandler(w, nil)))
 	ctx, cancel := context.WithCancel(t.Context())
@@ -514,7 +647,7 @@ func TestWithRedis(t *testing.T) {
 
 	ids, err := c.IDs(t.Context())
 	slices.Sort(ids)
-	if err != nil || !slices.Equal(ids, []int64{2, 3}) {
+	if err != nil || !slices.Equal(ids, []int64{3, 4}) {
 		t.Errorf("Redis has %v, %v", ids, err)
 	}
 	if ready, err := c.Ready(t.Context()); err != nil || !ready {

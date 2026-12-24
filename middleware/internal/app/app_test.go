@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/RicardoPinheiro03/sports-news-scraper/middleware/internal/config"
+	pb "github.com/RicardoPinheiro03/sports-news-scraper/middleware/internal/normalizerpb"
 	"github.com/RicardoPinheiro03/sports-news-scraper/middleware/internal/queue"
 )
 
@@ -158,6 +160,39 @@ func TestChangedArticle(t *testing.T) {
 			t.Errorf("%s is %v, want %v", name, got, want)
 		}
 	}
+}
+
+// The old text must disappear at once, not only after the cleaning.
+func TestFreeArticleBecomesPremium(t *testing.T) {
+	w, app := begin(t)
+	old := w.free("abola", "golo", "benfica")
+	w.publish(old)
+	w.settled(1)
+	id := w.onlyID()
+	w.waitLive(fmt.Sprint("new ", id))
+	w.normalizer.Stop()
+	w.publish(old.with("is_premium", true).with("content_raw", nil).with("seen_at", "2026-03-01T13:00:00Z"))
+	w.waitLive(fmt.Sprint("new ", id), fmt.Sprint("changed ", id))
+	if blocks := w.field(id, "blocks"); blocks != nil {
+		t.Error("the text of a premium article is still in Redis")
+	}
+	w.must(w.normalizer.Start())
+	w.finished(1, app)
+}
+
+// Many short paragraphs make the saved text much larger than the answer of the normalizer.
+func TestTooLargeCleanText(t *testing.T) {
+	w, app := begin(t)
+	block := &pb.Block{Kind: &pb.Block_Paragraph{Paragraph: &pb.Paragraph{Text: "a"}}}
+	w.normalizer.SetAnswer(&pb.NormalizeResponse{Title: marker, Blocks: slices.Repeat([]*pb.Block{block}, 300_000)})
+	w.publish(w.free("abola", "grande", "benfica"))
+	w.waitNumber(1, `SELECT count(*) FROM articles WHERE status = 'failed'`)
+	w.waitNumber(1, `SELECT count(*) FROM cleaning_jobs WHERE last_error = 'clean text is too large' AND deferrals = 0`)
+
+	w.normalizer.SetAnswer(nil)
+	w.publish(w.free("abola", "golo", "benfica"))
+	w.waitNumber(1, `SELECT count(*) FROM articles WHERE status = 'clean'`)
+	app.stop()
 }
 
 func TestSameNewsFromSapo(t *testing.T) {

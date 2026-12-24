@@ -190,8 +190,11 @@ func TestBadKeysAndTextsMakeNoRequest(t *testing.T) {
 			t.Errorf("website %q: %v", website, err)
 		}
 	}
-	if _, err := s.PutRaw(t.Context(), "abola", strings.Repeat("a", maxObjectSize+1)); err == nil || !strings.Contains(err.Error(), "more than") {
-		t.Errorf("too large: %v", err)
+	if _, err := s.PutRaw(t.Context(), "abola", strings.Repeat("a", maxObjectSize+1)); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("too large raw text: %v", err)
+	}
+	if _, err := s.PutClean(t.Context(), "abola", []news.Block{{Type: news.Paragraph, Text: strings.Repeat("a", maxObjectSize)}}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("too large clean text: %v", err)
 	}
 	if _, err := s.PutClean(t.Context(), "abola", []news.Block{{Type: "video"}}); err == nil {
 		t.Error("an unknown block was saved")

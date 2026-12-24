@@ -270,6 +270,8 @@ func (s *session) handle(stopping, work context.Context, d amqp.Delivery, h Hand
 	}
 }
 
+// call calls the handler once, with a time limit. Without the limit, one call that hangs would
+// block its worker until the next start.
 func (s *session) call(ctx context.Context, d amqp.Delivery, h Handler) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -279,7 +281,14 @@ func (s *session) call(ctx context.Context, d amqp.Delivery, h Handler) (err err
 			err = fmt.Errorf("%w: panic in the handler (%s)", news.ErrRejected, kind)
 		}
 	}()
-	return h(ctx, Message{Body: d.Body, RoutingKey: d.RoutingKey, Redelivered: d.Redelivered})
+	ctx, cancel := context.WithTimeout(ctx, s.tryLimit)
+	defer cancel()
+	err = h(ctx, Message{Body: d.Body, RoutingKey: d.RoutingKey, Redelivered: d.Redelivered})
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded) {
+		// Only the text of err, so that it is never ErrRejected: the message itself can be fine.
+		return fmt.Errorf("the handler took longer than %s: %s", s.tryLimit, err.Error())
+	}
+	return err
 }
 
 func (s *session) confirm(d amqp.Delivery) {

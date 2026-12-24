@@ -21,11 +21,30 @@ import (
 	"github.com/RicardoPinheiro03/sports-news-scraper/middleware/internal/news"
 )
 
-const connectTimeout = 5 * time.Second
+const (
+	connectTimeout = 5 * time.Second
+	// visibleLimit is how long the function of WithVisible may run. It must be shorter than
+	// idle_in_transaction_session_timeout, or the lock is lost while the function still writes.
+	visibleLimit = 45 * time.Second
+)
+
+// serverSettings make PostgreSQL end the work of a pod that is dead or frozen. If not, its
+// locks could stop the other pods for hours. A setting in the database URL wins.
+var serverSettings = map[string]string{
+	"idle_in_transaction_session_timeout": "60s",
+	"lock_timeout":                        "10s",
+	"statement_timeout":                   "30s",
+	// A connection without any answer is closed after about 60 seconds.
+	"tcp_keepalives_idle":     "30",
+	"tcp_keepalives_interval": "10",
+	"tcp_keepalives_count":    "3",
+	"tcp_user_timeout":        "60s",
+}
 
 // Store is the database of the middleware. It is safe for concurrent use.
 type Store struct {
-	pool *pgxpool.Pool
+	pool         *pgxpool.Pool
+	visibleLimit time.Duration
 }
 
 // Open prepares the connections, but does not connect yet. So a stopped database is not an
@@ -43,6 +62,13 @@ func Open(ctx context.Context, databaseURL string, maxConns int) (*Store, error)
 	if cfg.ConnConfig.ConnectTimeout == 0 {
 		cfg.ConnConfig.ConnectTimeout = connectTimeout
 	}
+	params := cfg.ConnConfig.RuntimeParams
+	for name, value := range serverSettings {
+		// The URL can also set it with options=-c name=value.
+		if _, ok := params[name]; !ok && !strings.Contains(params["options"], name) {
+			params[name] = value
+		}
+	}
 	cfg.AfterConnect = func(_ context.Context, c *pgx.Conn) error {
 		c.TypeMap().RegisterType(&pgtype.Type{
 			Name:  "timestamptz",
@@ -55,7 +81,7 @@ func Open(ctx context.Context, databaseURL string, maxConns int) (*Store, error)
 	if err != nil {
 		return nil, fmt.Errorf("open the database: %w", err)
 	}
-	return &Store{pool: pool}, nil
+	return &Store{pool: pool, visibleLimit: visibleLimit}, nil
 }
 
 // Close waits for the running calls and closes all connections.
@@ -96,7 +122,9 @@ func lock(ctx context.Context, tx pgx.Tx, space lockSpace, key string) error {
 
 func idKey(id int64) string { return strconv.FormatInt(id, 10) }
 
-// wrap adds what we tried to do, and marks data that the database will never accept.
+// wrap adds what we tried to do, and marks data that the database will never accept. All
+// other errors are temporary, also a wait for a lock (55P03) or a query (57014) that took too
+// long.
 func wrap(action string, err error) error {
 	if err == nil {
 		return nil

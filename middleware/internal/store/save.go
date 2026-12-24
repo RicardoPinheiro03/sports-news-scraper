@@ -47,8 +47,9 @@ func (s *Store) SaveRaw(ctx context.Context, a news.Raw, rawKey *string) (news.S
 		if err != nil {
 			return err
 		}
-		res.Announce = added && old.visible
-		res.NeedsCleaning, err = replaceArticle(ctx, tx, old, a, rawKey)
+		changed, hidden, err := replaceArticle(ctx, tx, old, a, rawKey)
+		res.NeedsCleaning = changed
+		res.Announce = old.visible && (added || hidden)
 		return err
 	})
 	if err != nil {
@@ -118,34 +119,38 @@ func insertArticle(ctx context.Context, tx pgx.Tx, a news.Raw, rawKey *string) (
 }
 
 // replaceArticle takes the new version when it is really new. The clean title and text stay
-// until the cleaning is done, so users still see the old version.
-func replaceArticle(ctx context.Context, tx pgx.Tx, old *savedArticle, a news.Raw, rawKey *string) (bool, error) {
+// until the cleaning is done, so users still see the old version. But when the new version is
+// not free or has no text, the old clean text goes at once, because users must not read it any
+// more. hidden is true in that case.
+func replaceArticle(ctx context.Context, tx pgx.Tx, old *savedArticle, a news.Raw, rawKey *string) (changed, hidden bool, err error) {
 	seen := millis(a.SeenAt)
 	if seen.Before(old.updatedAt) {
-		return false, nil
+		return false, false, nil
 	}
 	if old.titleRaw == a.Title && same(old.rawTextKey, rawKey) && same(old.isPremium, a.IsPremium) {
-		return false, nil
+		return false, false, nil
 	}
 	if a.Website == news.Backup {
 		var ownLink bool
 		if err := tx.QueryRow(ctx, `
 			SELECT EXISTS (SELECT FROM article_links WHERE article_id = $1 AND website <> $2)`,
 			old.id, news.Backup).Scan(&ownLink); err != nil {
-			return false, err
+			return false, false, err
 		}
 		if ownLink {
-			return false, nil
+			return false, false, nil
 		}
 	}
+	hidden = a.IsPremium == nil || *a.IsPremium || rawKey == nil
 	if _, err := tx.Exec(ctx, `
 		UPDATE articles SET title_raw = $2, section = $3, is_premium = $4, published_at = $5,
-		                    raw_text_key = $6, updated_at = $7, status = 'raw'
+		                    raw_text_key = $6, updated_at = $7, status = 'raw',
+		                    clean_text_key = CASE WHEN $8 THEN NULL ELSE clean_text_key END
 		WHERE id = $1`,
-		old.id, a.Title, a.Section, a.IsPremium, millisOrNil(a.PublishedAt), rawKey, seen); err != nil {
-		return false, err
+		old.id, a.Title, a.Section, a.IsPremium, millisOrNil(a.PublishedAt), rawKey, seen, hidden); err != nil {
+		return false, false, err
 	}
-	return true, newJob(ctx, tx, old.id)
+	return true, hidden, newJob(ctx, tx, old.id)
 }
 
 // addClubs connects the clubs that are missing, and says if there was one.
