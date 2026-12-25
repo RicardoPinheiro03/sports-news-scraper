@@ -100,8 +100,16 @@ def test_sign_in_name_shows_only_the_sign_in(public: App) -> None:
         f"{REALM}/%2e%2e/master", f"{REALM}/..%2fmaster", f"{REALM}/%252e%252e/master",
         f"{REALM}/..%5cmaster", "/resources/../admin/", "/resources/%2e%2e/realms/master",
         "/resources/..;/admin/", "/resources//../admin/", "/%61dmin/", "/realms/%6daster",
+        f"{REALM}/clients-registrations/openid-connect", f"{REALM}/protocol/saml/descriptor",
+        f"{REALM}/protocol/openid-connect/auth/device", f"{REALM}/authz/protection/permission",
     ]  # fmt: skip
     assert {path: _status(SIGN_IN + path) for path in closed} == dict.fromkeys(closed, 404)
+
+
+def test_nobody_changes_to_a_protocol_that_goes_past_the_list(public: App) -> None:
+    upgrade = ["--http1.1", "-H", "Connection: Upgrade, HTTP2-Settings", "-H", "Upgrade: h2c",
+               "-H", "HTTP2-Settings: AAMAAABkAAQCAAAAAAIAAAAA"]  # fmt: skip
+    assert _status(f"{SIGN_IN}{REALM}/protocol/openid-connect/certs", *upgrade) == 200
 
 
 def test_headers_of_a_stranger_change_no_address(public: App) -> None:

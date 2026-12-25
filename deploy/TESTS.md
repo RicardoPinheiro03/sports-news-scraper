@@ -45,7 +45,7 @@ A second copy of the app runs in the public mode, with names that do not exist a
 
 24. A new user signs in for the first time over HTTPS, reads the news and signs out.
 25. HTTP leads to HTTPS, for both names.
-26. The sign-in name shows only the sign-in. The admin pages and the realm `master` stay closed, also with tricks in the address.
+26. The sign-in name shows only the sign-in. The admin pages and the realm `master` stay closed, also with tricks in the address or a change of protocol.
 27. False headers of a stranger do not change where the sign-in leads.
 28. The owner reaches the admin pages on the server itself.
 29. The certificates stay after a restart of the web server.

@@ -65,14 +65,17 @@ def test_new_env_for_the_internet_adds_only_the_two_names(folder: Path) -> None:
     assert values["SIGN_IN_HOST"] == "login.example.com"
 
 
-@pytest.mark.parametrize("name", ["a.duckdns.org", "news.1-2-3-4.sslip.io", "xn--notcias-8ya.pt"])
+@pytest.mark.parametrize(
+    "name", ["a.duckdns.org", "news.1-2-3-4.sslip.io", "xn--notcias-8ya.pt", "a" * 63 + ".pt"]
+)
 def test_new_env_takes_every_normal_name(folder: Path, name: str) -> None:
     assert _run(folder / "new-env.sh", "--public", name, "login.example.com").returncode == 0
 
 
 BAD_NAMES = [
     "", "localhost", "1.2.3.4", "https://a.pt", "a.pt/", "a.pt:80", "A.pt", "a b.pt", "a..pt",
-    ".a.pt", "a.pt.", "-a.pt", "a-.pt", "a.pt\nX=1", "$HOME.pt", "a_b.pt", "a." + "b" * 253,
+    ".a.pt", "a.pt.", "-a.pt", "a-.pt", "a.pt\nX=1", "$HOME.pt", "a_b.pt", "a." + "b" * 64,
+    "a." * 130 + "pt",
 ]  # fmt: skip
 
 

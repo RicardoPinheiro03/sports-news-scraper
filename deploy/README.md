@@ -50,9 +50,10 @@ This public mode adds HTTPS. Only the web server is open, on the ports 80 and 44
 
 **You need** a server with a public address and free ports 80 and 443, and two different names that lead to it: one for the app and one for the sign-in. They can be names of your own domain or free ones from [DuckDNS](https://www.duckdns.org/). Without any registration, [sslip.io](https://sslip.io/) gives names with the address inside: for 203.0.113.5, use `news.203-0-113-5.sslip.io` and `login.203-0-113-5.sslip.io`.
 
-Keycloak saves the names at the first start. If the app already ran on this server, delete it first. **This also deletes all accounts and saved news:**
+Keycloak saves the names at the first start. If the app already ran on this server, get the newest version and delete the old data first. **This also deletes all accounts and saved news:**
 
 ```bash
+git pull
 docker compose --profile "*" down --volumes
 rm .env
 ```
@@ -68,6 +69,7 @@ docker compose up -d --build --wait
 
 Open `https://` and your app name. The certificates come from Let's Encrypt in the first minute. If the browser shows a warning, read `docker compose logs web`.
 
+- **Before other people use it:** read "Before a public launch" in [SECURITY.md](../SECURITY.md). Still open are a limit for the number of requests, backups, and that a stranger who knows a username can block its sign-in for some minutes with wrong passwords.
 - **Admin pages:** they are closed for the internet. Run `ssh -L 8180:localhost:8180 user@server` on your own computer, and open <http://localhost:8180/admin>.
 - **Do this soon:** make your own admin account with 2FA, and delete the first one, as in [keycloak](../backend/keycloak/README.md). `add-user.sh` and `admin-address.sh` need the first one, so run them before. Later, add users in the admin pages.
 - **Firewall:** Docker opens its ports past `ufw`. That is right for 80 and 443, and all other parts have no open port. Keep the SSH port open, and use a key and no password for it.

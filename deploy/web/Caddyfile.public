@@ -30,9 +30,17 @@
 	# "master" stay closed. A part of the address can't start with a dot or have a ";", because
 	# Keycloak could read such an address in another way than Caddy.
 	# "path_regexp" would clean the address before it looks, so this uses the address as it came.
-	@sign_in vars_regexp {http.request.uri.path} ^/(realms/sports-news|resources)(/[A-Za-z0-9_@+-][A-Za-z0-9_@+.-]*)*/?$
+	@sign_in {
+		vars_regexp {http.request.uri.path} ^/(realms/sports-news|resources)(/[A-Za-z0-9_@+-][A-Za-z0-9_@+.-]*)*/?$
+		# Parts of Keycloak that our sign-in does not use.
+		not vars_regexp {http.request.uri.path} ^/realms/sports-news/(clients-registrations|authz|protocol/saml|protocol/openid-connect/auth/device)(/|$)
+	}
 	handle @sign_in {
-		reverse_proxy keycloak:8080
+		reverse_proxy keycloak:8080 {
+			# Keycloak would accept a change to another protocol, and then this list protects nothing.
+			header_up -Upgrade
+			header_up -Connection
+		}
 	}
 	handle {
 		respond 404
