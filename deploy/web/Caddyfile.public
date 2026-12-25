@@ -1,0 +1,45 @@
+# For the internet, see compose.public.yaml. Caddy gets the certificates from Let's Encrypt, renews
+# them, and sends a browser from HTTP to HTTPS.
+{
+	admin off
+	persist_config off
+	# Docker opens 80 and 443 for these two, because this program has no right to do it.
+	http_port 8080
+	https_port 8443
+	servers {
+		# HTTP/3 needs another open port.
+		protocols h1 h2
+	}
+	# Only the tests fill this in.
+	{$CERTIFICATES}
+}
+
+(https) {
+	header Strict-Transport-Security max-age=31536000
+}
+
+{$APP_HOST} {
+	import https
+	import app.caddy
+}
+
+{$SIGN_IN_HOST} {
+	import https
+
+	# Only the sign-in for the news and the files of its pages. The admin pages and the realm
+	# "master" stay closed. A part of the address can't start with a dot or have a ";", because
+	# Keycloak could read such an address in another way than Caddy.
+	# "path_regexp" would clean the address before it looks, so this uses the address as it came.
+	@sign_in vars_regexp {http.request.uri.path} ^/(realms/sports-news|resources)(/[A-Za-z0-9_@+-][A-Za-z0-9_@+.-]*)*/?$
+	handle @sign_in {
+		reverse_proxy keycloak:8080
+	}
+	handle {
+		respond 404
+	}
+}
+
+# For the health check. This port is not open to the outside.
+http://127.0.0.1:8082 {
+	respond 200
+}

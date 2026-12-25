@@ -22,7 +22,9 @@ def _config(folder: Path, settings: str) -> subprocess.CompletedProcess[str]:
     env_file = folder / "env"
     env_file.write_text(settings, "utf-8")
     # Settings of this computer must not change the result.
-    environ = {k: v for k, v in os.environ.items() if k not in NAMES and k[:8] != "COMPOSE_"}
+    environ = {
+        k: v for k, v in os.environ.items() if k not in {*NAMES, *PUBLIC} and k[:8] != "COMPOSE_"
+    }
     return subprocess.run(
         ["docker", "compose", "--env-file", str(env_file), "config", "--format", "json"],
         capture_output=True,
@@ -99,6 +101,60 @@ def test_changed_ports_change_all_addresses(tmp_path: Path) -> None:
     assert services["keycloak"]["ports"][0]["published"] == "9002"
 
 
+PUBLIC = {
+    "COMPOSE_FILE": "compose.yaml:compose.public.yaml",
+    "APP_HOST": "news.example.com",
+    "SIGN_IN_HOST": "login.example.com",
+}
+
+
+def test_public_mode_opens_only_the_web_server(tmp_path: Path) -> None:
+    services = _services(tmp_path, **PUBLIC)
+    ports = {
+        (name, port.get("host_ip"), port["published"], port["target"])
+        for name, service in services.items()
+        for port in service.get("ports", [])
+    }
+    assert ports == {
+        ("web", None, "80", 8080),
+        ("web", None, "443", 8443),
+        ("keycloak", "127.0.0.1", "8180", 8080),
+    }
+
+
+def test_public_mode_uses_the_two_names_everywhere(tmp_path: Path) -> None:
+    services = _services(tmp_path, **PUBLIC)
+    backend, keycloak, web = (
+        services[name]["environment"] for name in ("backend", "keycloak", "web")
+    )
+    assert backend["APP_URL"] == keycloak["APP_URL"] == "https://news.example.com"
+    assert keycloak["KC_HOSTNAME"] == "https://login.example.com"
+    assert backend["KEYCLOAK_ISSUER"] == "https://login.example.com/realms/sports-news"
+    assert (web["APP_HOST"], web["SIGN_IN_HOST"]) == ("news.example.com", "login.example.com")
+    for service in services.values():
+        assert "http://localhost:8080" not in (service.get("environment") or {}).values()
+
+
+def test_public_mode_keeps_the_limits_and_the_certificates(tmp_path: Path) -> None:
+    normal, public = _services(tmp_path), _services(tmp_path, **PUBLIC)
+    assert public.keys() == normal.keys()
+    for name in ("web", "keycloak", "backend"):
+        for limit in ("read_only", "cap_drop", "security_opt", "mem_limit", "logging"):
+            assert public[name].get(limit) == normal[name].get(limit), (name, limit)
+    (volume,) = public["web"]["volumes"]
+    assert (volume["type"], volume["target"]) == ("volume", "/certificates")
+    assert public["web"]["environment"]["XDG_DATA_HOME"] == "/certificates"
+    assert public["web"]["environment"]["CERTIFICATES"] == ""
+
+
+@pytest.mark.parametrize("name", ["APP_HOST", "SIGN_IN_HOST"])
+def test_public_mode_does_not_start_without_a_name(tmp_path: Path, name: str) -> None:
+    done = _config(tmp_path, _settings(**PUBLIC | {name: ""}))
+    assert done.returncode != 0
+    assert name in done.stderr
+    assert "--public" in done.stderr
+
+
 def test_every_part_has_limits(tmp_path: Path) -> None:
     for name, service in _services(tmp_path, COMPOSE_PROFILES="demo,live").items():
         assert "no-new-privileges:true" in service["security_opt"], name
@@ -142,7 +198,7 @@ def test_guide_deletes_the_scrapers_of_both_kinds_of_news() -> None:
     commands = re.findall(
         r"docker compose .*down --volumes", (ROOT / "README.md").read_text("utf-8")
     )
-    assert commands == ['docker compose --profile "*" down --volumes']
+    assert set(commands) == {'docker compose --profile "*" down --volumes'}
 
 
 def test_demo_clubs_are_real_clubs() -> None:

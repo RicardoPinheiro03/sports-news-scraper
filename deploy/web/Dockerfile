@@ -11,10 +11,12 @@ RUN npm run build
 FROM caddy:2-alpine
 # The program may open a port under 1024. We don't need that, and without rights it can't start.
 RUN setcap -r /usr/bin/caddy
-COPY deploy/web/Caddyfile /etc/caddy/Caddyfile
+COPY deploy/web/Caddyfile deploy/web/Caddyfile.public deploy/web/app.caddy /etc/caddy/
+# The public mode keeps its certificates in a volume at this place.
+RUN mkdir /certificates && chown 10001 /certificates
 COPY --from=build /src/dist /srv
 # The only place where the program can write.
 ENV XDG_DATA_HOME=/tmp XDG_CONFIG_HOME=/tmp
 USER 10001
-EXPOSE 8080
+EXPOSE 8080 8443
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]

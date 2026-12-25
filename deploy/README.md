@@ -1,6 +1,6 @@
 # Run everything together
 
-Starts all parts of the app on one computer with Docker Compose, to try them out. This is not a setup for the public internet: only this computer can open the app. Run all commands in this folder.
+Starts all parts of the app on one computer with Docker Compose, to try them out. Normally, only this computer can open the app. To open it for the internet, see "Open it for the internet". Run all commands in this folder.
 
 ```text
  websites ---> scrapers ---> RabbitMQ ---> middleware <---> normalizer
@@ -44,6 +44,35 @@ ssh -L 8080:localhost:8080 -L 8180:localhost:8180 user@server
 
 Now <http://localhost:8080> on your own computer is the app on the server. Both port numbers must be the same on both sides, because the sign-in uses these addresses.
 
+## Open it for the internet
+
+This public mode adds HTTPS. Only the web server is open, on the ports 80 and 443. Everybody can then see the sign-in page, but only the accounts that you add can read the news.
+
+**You need** a server with a public address and free ports 80 and 443, and two different names that lead to it: one for the app and one for the sign-in. They can be names of your own domain or free ones from [DuckDNS](https://www.duckdns.org/). Without any registration, [sslip.io](https://sslip.io/) gives names with the address inside: for 203.0.113.5, use `news.203-0-113-5.sslip.io` and `login.203-0-113-5.sslip.io`.
+
+Keycloak saves the names at the first start. If the app already ran on this server, delete it first. **This also deletes all accounts and saved news:**
+
+```bash
+docker compose --profile "*" down --volumes
+rm .env
+```
+
+Then start it, with your own two names:
+
+```bash
+./new-env.sh --public news.203-0-113-5.sslip.io login.203-0-113-5.sslip.io
+docker compose up -d --build --wait
+./admin-address.sh                    # one time, for the admin pages
+./add-user.sh ana
+```
+
+Open `https://` and your app name. The certificates come from Let's Encrypt in the first minute. If the browser shows a warning, read `docker compose logs web`.
+
+- **Admin pages:** they are closed for the internet. Run `ssh -L 8180:localhost:8180 user@server` on your own computer, and open <http://localhost:8180/admin>.
+- **Do this soon:** make your own admin account with 2FA, and delete the first one, as in [keycloak](../backend/keycloak/README.md). `add-user.sh` and `admin-address.sh` need the first one, so run them before. Later, add users in the admin pages.
+- **Firewall:** Docker opens its ports past `ufw`. That is right for 80 and 443, and all other parts have no open port. Keep the SSH port open, and use a key and no password for it.
+- **Certificates** are in the volume `certificates`. Let's Encrypt gives only a few for the same names each week, so don't delete the volumes again and again.
+
 ## Made-up or real news
 
 The setting `COMPOSE_PROFILES` in `.env` chooses the news.
@@ -59,7 +88,7 @@ Delete the made-up news before you change to `live`. **This also deletes all acc
 docker compose --profile "*" down --volumes
 ```
 
-The part `--profile "*"` matters: without it, scrapers of the other kind of news can keep running. Then change `.env`, and do the steps in "Start" again, without `./new-env.sh`. Never run `live` on two computers at the same time, because the websites would get twice as many requests.
+The part `--profile "*"` matters: without it, scrapers of the other kind of news can keep running. Then change `.env`, and do the steps in "Start" again, without `./new-env.sh`. In the public mode, also run `./admin-address.sh` again. Never run `live` on two computers at the same time, because the websites would get twice as many requests.
 
 ## Look inside
 
