@@ -17,19 +17,23 @@ on:
 permissions:
   contents: read
 
-# Two runs at the same time would send twice as many requests.
-concurrency: live-run
+# "Live check" uses the same two groups, so only one of them reads a website at a time. A workflow
+# and a job can each hold one group. Another label must not wait here, so it gets its own group.
+concurrency: >-
+  ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'live-check')
+  && 'live-check-abola' || github.run_id }}
 
 jobs:
   all-parts:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'live-check'
+    concurrency: live-check-record
     runs-on: ubuntu-latest
     timeout-minutes: 180
     defaults:
       run:
         working-directory: deploy
     env:
-      CLUBS: ${{ github.event_name == 'workflow_dispatch' && inputs.clubs || 'benfica arouca' }}
+      CLUBS: ${{ github.event_name == 'pull_request' && 'benfica arouca' || inputs.clubs }}
       CHECKS: ${{ inputs.checks || '2' }}
       PYTHONPATH: e2e
     steps:

@@ -18,6 +18,7 @@ BLOCKS = re.compile(
     "address|article|aside|blockquote|dd|details|div|dl|dt|fieldset|figcaption|figure|footer|form"
     "|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul"
 )
+HTML_TAGS = re.compile(BLOCKS.pattern + "|a|abbr|b|cite|em|font|i|label|small|span|strong|u")
 # Our own list of words that are often around an article, but not in it.
 PHRASES = (
     "leia tambem", "leia ainda", "ler mais", "veja tambem", "saiba mais", "noticia relacionada",
@@ -27,14 +28,15 @@ PHRASES = (
     "a bola tv", "cookies", "javascript", "continua a ler", "exclusivo",
 )  # fmt: skip
 MIN_ARTICLES = 3
-"""A text in this many articles belongs to the website, not to one article."""
+"""A text or a name in this many articles belongs to the website, not to one article."""
 
 
 @dataclass(frozen=True)
 class Piece:
     """The text between two block edges."""
 
-    place: str
+    chain: tuple[tuple[str, ...], ...]
+    """The elements around it, the outer one first. Each has its tag, its id and its classes."""
     text: str
     only_link: bool
 
@@ -95,17 +97,34 @@ def pieces(raw: str) -> list[Piece]:
     return found
 
 
-def _chain(element: html.HtmlElement) -> str:
+def _chain(element: html.HtmlElement) -> tuple[tuple[str, ...], ...]:
     chain = [element, *element.iterancestors()][:-1]  # Without the parent that we made.
-    return " > ".join(_name(e) for e in reversed(chain[:4])) or "(no element)"
+    return tuple(_names(e) for e in reversed(chain[:4]))
 
 
-def _name(element: html.HtmlElement) -> str:
-    identity = f"#{element.get('id')}" if element.get("id") else ""
-    classes = "".join(f".{name}" for name in element.get("class", "").split()[:3])
-    # A number or a long name could be about one article.
-    name = re.sub(r"[^\w.#/:-]", "", re.sub(r"\d+", "N", f"{element.tag}{identity}{classes}"))
-    return name[:60]
+def _names(element: html.HtmlElement) -> tuple[str, ...]:
+    names = [f"#{element.get('id')}"] if element.get("id") else []
+    names += [f".{name}" for name in element.get("class", "").split()[:3]]
+    tag = element.tag if HTML_TAGS.fullmatch(element.tag) else "?"
+    return (tag, *(re.sub(r"[^\w.#/:-]", "", re.sub(r"\d+", "N", name))[:40] for name in names))
+
+
+def _common_names(articles: Iterable[list[Piece]]) -> set[str]:
+    """An id or a class of only one article can be made from its title."""
+    found = Counter(
+        name
+        for pieces_of_one in articles
+        for name in {n for piece in pieces_of_one for names in piece.chain for n in names[1:]}
+    )
+    return {name for name, count in found.items() if count >= MIN_ARTICLES}
+
+
+def _place_name(piece: Piece, common: set[str]) -> str:
+    elements = [
+        tag + "".join(name if name in common else f"{name[0]}*" for name in names)
+        for tag, *names in piece.chain
+    ]
+    return " > ".join(elements) or "(no element)"
 
 
 def letters(text: str) -> str:
@@ -133,18 +152,19 @@ def describe(texts: Iterable[Text]) -> Iterator[str]:
 
     places: dict[str, _Place] = defaultdict(_Place)
     same: dict[str, dict[int, tuple[Piece, bool]]] = defaultdict(dict)
+    found_pieces = [pieces(text.raw) for text in texts]
+    common = _common_names(found_pieces)
     for number, text in enumerate(texts):
         clean = letters(" ".join(block_text(block) for block in text.blocks))
-        found_pieces = pieces(text.raw)
-        for index, piece in enumerate(found_pieces, start=1):
+        for index, piece in enumerate(found_pieces[number], start=1):
             is_kept = letters(piece.text) in clean
-            place = places[piece.place]
+            place = places[_place_name(piece, common)]
             place.articles.add(number)
             place.pieces += 1
             place.words += piece.words
             place.kept += is_kept
             place.links += piece.only_link
-            place.last += index == len(found_pieces)
+            place.last += index == len(found_pieces[number])
             place.phrases.update(phrase for phrase in PHRASES if phrase in _folded(piece.text))
             # "3 photos" and "5 photos" are the same text of the website.
             same[re.sub(r"\d+", "0", letters(piece.text))][number] = (piece, is_kept)
@@ -163,7 +183,7 @@ def describe(texts: Iterable[Text]) -> Iterator[str]:
             piece = next(iter(found.values()))[0]
             shown = sum(is_kept for _, is_kept in found.values())
             link = ", only a link" if piece.only_link else ""
-            yield f"  {len(found):4} {piece.words:4} {shown:4}  {piece.place}{link}"
+            yield f"  {len(found):4} {piece.words:4} {shown:4}  {_place_name(piece, common)}{link}"
 
 
 def _describe_blocks(texts: list[Text]) -> Iterator[str]:
@@ -189,6 +209,8 @@ def _describe_blocks(texts: list[Text]) -> Iterator[str]:
         or "none"
     )
     strange = sum(
-        bool(re.search(r"�|Ã.|&\w+;|</?\w+[ >]", block_text(b))) for t in texts for b in t.blocks
+        bool(re.search(r"�|Ã[\u0080-\u00bf]|&\w+;|</?\w+[ >]", block_text(b)))
+        for t in texts
+        for b in t.blocks
     )
     yield f"parts with broken letters or HTML: {strange}"

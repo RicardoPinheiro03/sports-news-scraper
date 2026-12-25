@@ -14,7 +14,6 @@ from run import (
     describe_checks,
     hide,
     main,
-    safe_error,
     write_clubs,
 )
 from storage import sign
@@ -56,7 +55,7 @@ def test_pieces_are_cut_at_blocks_and_lose_nothing() -> None:
         ("Outra segredo 1", True),
         ("solto segredo", False),
     ]
-    assert found[1].place == "section#article_body.text > div.promo-box-N"
+    assert found[1].chain == (("section", "#article_body", ".text"), ("div", ".promo-box-N"))
 
 
 def test_description_shows_what_is_kept_and_repeated() -> None:
@@ -73,6 +72,16 @@ def test_repeated_text_can_have_another_number() -> None:
 
 def test_description_has_no_word_of_an_article() -> None:
     assert "segredo" not in "\n".join(describe([_text(n) for n in range(3)])).lower()
+
+
+def test_name_of_only_one_article_is_hidden() -> None:
+    raw = '<h2 id="segredo-lesao" class="t golo-segredo">Um</h2><golo-segredo>x</golo-segredo>'
+    texts = [Text(f'<p class="t">{n}</p>', []) for n in range(3)]
+    output = "\n".join(describe([Text(raw, []), *texts]))
+    assert "hN" not in output
+    assert "h2#*.t.*" in output
+    assert "p.t" in output
+    assert "segredo" not in output
 
 
 def test_part_of_a_word_does_not_count_as_shown() -> None:
@@ -99,14 +108,22 @@ def test_website_words_in_the_app_are_counted() -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("can't read https://www.abola.pt/noticias/segredo-1: 500", "www.abola.pt/noticias/..."),
-        ("https://www.record.pt/a/detalhe/segredo?x=1; next", "www.record.pt/a/detalhe/...; next"),
-        ("https://www.abola.pt", "www.abola.pt/..."),
+        (
+            "can't read https://www.abola.pt/noticias/segredo-1: 500",
+            "can't read www.abola.pt (article) 500",
+        ),
+        ("https://www.abola.pt/noticias/segredo-1/ x", "www.abola.pt (article) x"),
+        ("https://www.abola.pt/noticias/segredo-1/amp", "www.abola.pt (article)"),
+        ("https://www.abola.pt/noticias/golo,segredo;'-1?x=/a", "www.abola.pt (article)"),
+        ("https://www.record.pt/a/detalhe/segredo?x=1; next", "www.record.pt (article) next"),
+        ("https://www.record.pt/segredo/amp", "www.record.pt (other page)"),
+        ("https://segredo.pt/x", "(another website) (other page)"),
+        ("https://www.abola.pt/robots.txt: 500", "www.abola.pt/robots.txt 500"),
+        ("https://www.abola.pt", "www.abola.pt (other page)"),
     ],
 )
 def test_addresses_of_articles_are_hidden(text: str, expected: str) -> None:
-    assert expected in hide(text)
-    assert "segredo" not in hide(text)
+    assert hide(text) == expected
 
 
 def test_logs_are_counted_without_titles() -> None:
@@ -121,10 +138,12 @@ def test_logs_are_counted_without_titles() -> None:
             + json.dumps({"level": "WARN", "msg": "cleaning failed", "reason": "r", "error": "x"}),
             "normalizer-1  | website=abola code=OK parts=3 warnings= ms=4",
             "normalizer-1  | something segredo",
+            'middleware-1  | {"level":"WARN","msg":"segredo',
         ]
     )
     assert found == {
-        "abola: ERROR article failed: www.abola.pt/noticias/... no title": 2,
+        "abola: ERROR article failed: www.abola.pt (article) no title": 2,
+        "middleware: WARN (unreadable line) ": 1,
         "middleware: WARN cleaning failed r": 1,
         "normalizer: abola OK": 1,
     }
@@ -174,18 +193,58 @@ def test_club_map_of_the_run(tmp_path: Path) -> None:
         write_clubs(["nobody"], tmp_path)
 
 
-def test_unexpected_error_shows_only_its_place(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_capitals_with_a_tilde_are_not_strange() -> None:
+    problems = ProblemList()
+    articles = [_article(title="NÃO HÁ CAMPEÃO"), _article(website="record", title="SÃO PAULO")]
+    list(describe_articles(articles, problems))
+    assert problems == []
+    blocks = [{"type": "paragraph", "text": text} for text in ("NÃO", "nÃ£o")]
+    assert "parts with broken letters or HTML: 1" in list(describe([Text("<p>a</p>", blocks)]))
+
+
+@pytest.mark.parametrize(
+    ("error", "code"), [(ValueError("Título segredo"), 2), (KeyboardInterrupt("segredo"), 130)]
+)
+def test_unexpected_error_shows_only_its_place_and_keeps_the_problems(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    error: BaseException,
+    code: int,
 ) -> None:
-    def stop(*_: object) -> list[str]:
-        raise ValueError("Título segredo")
+    def stop(*args: Any) -> None:  # noqa: ANN401 - the arguments do not matter
+        args[-1].append("found before")
+        raise error
 
     monkeypatch.setattr("run.run", stop)
-    assert main([]) == 2
-    output = capsys.readouterr().out
-    assert "ValueError at test_live.py:" in output
+    assert main([]) == code
+    output = "".join(capsys.readouterr())
+    assert f"the run stopped: {type(error).__name__} at test_live.py:" in output
+    assert "found before" in output
     assert "segredo" not in output
-    assert safe_error(KeyError("segredo")) == "KeyError at "
+
+
+class _BrokenApp:
+    """An app that can't start, and whose logs can't be read."""
+
+    removed = 0
+
+    def __init__(self, folder: Path, **_: str) -> None:
+        (folder / "env").write_text("A=1\n", "utf-8")
+
+    def start(self) -> None:
+        raise ValueError
+
+    def compose(self, *_: str) -> str:
+        raise OSError
+
+    def remove(self) -> None:
+        _BrokenApp.removed += 1
+
+
+def test_containers_are_removed_also_when_the_logs_fail(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("run.App", _BrokenApp)
+    assert main([]) == 2
+    assert _BrokenApp.removed == 2  # Before the start, and at the end.
 
 
 def test_signature_is_the_one_of_the_aws_example() -> None:

@@ -24,10 +24,11 @@ from typing import Any
 from account import Account, sign_in_first_time
 from app import APP_URL, DEPLOY, App, Reader
 from pages import Text, describe
-from playwright.sync_api import Browser, sync_playwright
+from playwright.sync_api import Browser, Page, sync_playwright
 from storage import read_object
 
 WEBSITES = ("abola", "record")
+HOSTS = {"www.abola.pt", "abola.pt", "www.record.pt", "record.pt"}
 CLUB_MAP = DEPLOY.parent / "scraper/config/clubs.toml"
 OPENED = 3
 """Articles of each website that the browser opens, on a phone and on a computer."""
@@ -48,6 +49,14 @@ SELECT coalesce(json_agg(row_to_json(c)), '[]') FROM (
 """
 
 Row = dict[str, Any]
+
+
+class WrongTitleError(Exception):
+    """The page of an article has another title than the list."""
+
+
+class TooWideError(Exception):
+    """The page is wider than the screen."""
 
 
 class ProblemList(list[str]):
@@ -73,13 +82,16 @@ def write_clubs(clubs: Sequence[str], folder: Path) -> None:
 
 
 def hide(text: str) -> str:
-    """The address of an article has its title. Keep only its folder."""
+    """The address of an article has its title. Keep only the website and the kind of page."""
 
-    def folder(match: re.Match[str]) -> str:
-        host, *parts = match[0].split("://")[1].split("/")
-        return "/".join([host, *parts[:-1], "..."])
+    def kind(match: re.Match[str]) -> str:
+        host, _, path = match[0].split("://")[1].partition("/")
+        host = host if host in HOSTS else "(another website)"
+        if path.rstrip(":;,") == "robots.txt":
+            return f"{host}/robots.txt"
+        return f"{host} ({'article' if re.search('noticias/|detalhe/', path) else 'other page'})"
 
-    return re.sub(r"https?://[^\s;,\"']+", folder, text)
+    return re.sub(r"https?://\S+", kind, text)
 
 
 def count_logs(lines: Iterable[str]) -> Counter[str]:
@@ -93,7 +105,10 @@ def count_logs(lines: Iterable[str]) -> Counter[str]:
                 message = re.sub(r"\d+", "N", hide(scraper[2]))
                 found[f"{name}: {scraper[1]} {message}"] += 1
         elif middleware := re.search(r'"level": ?"(ERROR|WARN)"', text):
-            fields = json.loads(text)
+            try:
+                fields = json.loads(text)
+            except ValueError:  # Docker cut a long line.
+                fields = {"msg": "(unreadable line)"}
             found[f"{name}: {middleware[1]} {fields['msg']} {fields.get('reason', '')}"] += 1
         elif normalizer := re.search(r"website=(\w+) code=(\w+)", text):
             found[f"{name}: {normalizer[1]} {normalizer[2]}"] += 1
@@ -133,7 +148,9 @@ def describe_articles(articles: Iterable[Row], problems: ProblemList) -> Iterato
         }
         yield f"{website}: without {missing}"
         repeated = sum(count - 1 for count in titles.values())
-        strange = sum(bool(re.search(r"�|Ã.|&\w+;|<| \| ", row["title"] or "")) for row in rows)
+        strange = sum(
+            bool(re.search(r"�|Ã[\u0080-\u00bf]|&\w+;|<| \| ", row["title"] or "")) for row in rows
+        )
         yield f"{website}: {repeated} titles are there twice, {strange} titles look strange"
         problems.check(bool(rows), f"{website}: no article arrived")
         problems.check(set(states) <= {"clean"}, f"{website}: articles are not clean")
@@ -213,34 +230,45 @@ def look_as_user(
     errors: list[str] = []
     page.on("console", lambda m: errors.append("console") if m.type == "error" else None)
     page.on("pageerror", lambda _: errors.append("page"))
-    opened = 0
     first_page = {int(article["id"]) for article in reader.get("/api/v1/articles")["articles"]}
+    opened = 0
     for website in WEBSITES:
-        ids = [row["id"] for row in articles if row["website"] == website and row["clean_text_key"]]
+        ids = [
+            row["id"]
+            for row in articles
+            if row["website"] == website and row["clean_text_key"] and row["id"] in shown
+        ]
         for number in sorted(ids, key=lambda number: number not in first_page)[:OPENED]:
             for width in (390, 1280):
-                page.set_viewport_size({"width": width, "height": 844})
-                if number in first_page:
-                    page.goto(APP_URL)
-                    page.get_by_role("link", name=shown[number]["title"]).first.click()
-                else:
-                    page.goto(f"{APP_URL}/artigo/{number}")
-                heading = page.get_by_role("heading", level=1)
-                heading.wait_for()
-                is_right = heading.inner_text().split() == shown[number]["title"].split()
-                problems.check(is_right, f"{website}: the page of an article has another title")
-                room = page.evaluate(
-                    "document.documentElement.scrollWidth - document.documentElement.clientWidth"
-                )
-                problems.check(room <= 0, f"{website}: a page is wider than a screen of {width}")
-                opened += 1
+                try:
+                    open_article(page, shown[number], width, number in first_page)
+                    opened += 1
+                except Exception as error:
+                    place = f"{website}: an article on a screen of {width}"
+                    problems.append(f"{place}: {safe_error(error)}")
     yield f"opened {opened} pages in the browser, {len(errors)} errors: {dict(Counter(errors))}"
     problems.check(not errors, "the browser reported errors")
     context.close()
 
 
-def run(clubs: Sequence[str], checks: int, minutes: float, made_up: bool) -> list[str]:
-    problems = ProblemList()
+def open_article(page: Page, article: Row, width: int, is_on_first_page: bool) -> None:
+    page.set_viewport_size({"width": width, "height": 844})
+    if is_on_first_page:
+        page.goto(APP_URL)
+        page.get_by_role("link", name=article["title"]).first.click()
+    else:
+        page.goto(f"{APP_URL}/artigo/{article['id']}")
+    heading = page.get_by_role("heading", level=1)
+    heading.wait_for()
+    if heading.inner_text().split() != article["title"].split():
+        raise WrongTitleError
+    if page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth"):
+        raise TooWideError
+
+
+def run(
+    clubs: Sequence[str], checks: int, minutes: float, made_up: bool, problems: ProblemList
+) -> None:
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
         club_folder = folder / "clubs"
@@ -258,12 +286,16 @@ def run(clubs: Sequence[str], checks: int, minutes: float, made_up: bool) -> lis
             for line in (folder / "env").read_text("utf-8").splitlines()
             if re.match(r"[A-Z_]+=", line)
         )
+        scrapers = [f"{website}-demo" if made_up else website for website in WEBSITES]
         app.remove()
         try:
             app.start()
             problems.check(
                 wait_for_checks(app, checks, minutes), f"not ready after {minutes} minutes"
             )
+            # Now nothing changes while we look, and the newspapers get no more requests.
+            for scraper in scrapers:
+                app.stop_part(scraper)
             articles: list[Row] = json.loads(app.sql(ARTICLES))
             _print("Checks", describe_checks(json.loads(app.sql(CHECKS)), problems))
             _print("Articles", describe_articles(articles, problems))
@@ -275,12 +307,12 @@ def run(clubs: Sequence[str], checks: int, minutes: float, made_up: bool) -> lis
                 _print("App", look_as_user(app, browser, articles, problems))
                 browser.close()
         finally:
-            scrapers = [f"{website}-demo" if made_up else website for website in WEBSITES]
-            logs = app.compose("logs", "--no-color", *scrapers, "middleware", "normalizer")
-            counted = count_logs(logs.splitlines()).most_common(40)
-            _print("Logs", (f"{count:5} {text}" for text, count in counted))
-            app.remove()
-    return problems
+            try:
+                logs = app.compose("logs", "--no-color", *scrapers, "middleware", "normalizer")
+                counted = count_logs(logs.splitlines()).most_common(40)
+                _print("Logs", (f"{count:5} {text}" for text, count in counted))
+            finally:
+                app.remove()  # Always, because a live scraper would go on forever.
 
 
 def _print(title: str, lines: Iterable[str]) -> None:
@@ -306,13 +338,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--minutes", type=float, default=60, help="the longest time to wait")
     parser.add_argument("--made-up", action="store_true", help="use the made-up news")
     args = parser.parse_args(argv)
+    problems = ProblemList()
+    stopped = 0
     try:
-        problems = run(args.clubs, args.checks, args.minutes, args.made_up)
-    except Exception as error:
-        print(f"\nthe run stopped: {safe_error(error)}")
-        return 2
+        run(args.clubs, args.checks, args.minutes, args.made_up, problems)
+    except (Exception, KeyboardInterrupt) as error:
+        # Python would print the message, and it could have a title.
+        problems.append(f"the run stopped: {safe_error(error)}")
+        stopped = 130 if isinstance(error, KeyboardInterrupt) else 2
     _print("Problems", problems or ["none"])
-    return 1 if problems else 0
+    return stopped or (1 if problems else 0)
 
 
 if __name__ == "__main__":
