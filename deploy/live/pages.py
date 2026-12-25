@@ -209,7 +209,7 @@ def _describe_blocks(texts: list[Text]) -> Iterator[str]:
         or "none"
     )
     strange = sum(
-        bool(re.search(r"�|Ã[\u0080-\u00bf]|&\w+;|</?\w+[ >]", block_text(b)))
+        bool(re.search(r"�|Ã[\u0080-\u00bf‰“‡š]|&\w+;|</?\w+[ >]", block_text(b)))
         for t in texts
         for b in t.blocks
     )

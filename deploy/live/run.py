@@ -85,13 +85,13 @@ def hide(text: str) -> str:
     """The address of an article has its title. Keep only the website and the kind of page."""
 
     def kind(match: re.Match[str]) -> str:
-        host, _, path = match[0].split("://")[1].partition("/")
+        host, _, path = match[0].split(":", 1)[1].lstrip("/").partition("/")
         host = host if host in HOSTS else "(another website)"
         if path.rstrip(":;,") == "robots.txt":
             return f"{host}/robots.txt"
         return f"{host} ({'article' if re.search('noticias/|detalhe/', path) else 'other page'})"
 
-    return re.sub(r"https?://\S+", kind, text)
+    return re.sub(r"[\w+.-]+:/\S*", kind, text)
 
 
 def count_logs(lines: Iterable[str]) -> Counter[str]:
@@ -149,7 +149,8 @@ def describe_articles(articles: Iterable[Row], problems: ProblemList) -> Iterato
         yield f"{website}: without {missing}"
         repeated = sum(count - 1 for count in titles.values())
         strange = sum(
-            bool(re.search(r"�|Ã[\u0080-\u00bf]|&\w+;|<| \| ", row["title"] or "")) for row in rows
+            bool(re.search(r"�|Ã[\u0080-\u00bf‰“‡š]|&\w+;|<| \| ", row["title"] or ""))
+            for row in rows
         )
         yield f"{website}: {repeated} titles are there twice, {strange} titles look strange"
         problems.check(bool(rows), f"{website}: no article arrived")
@@ -311,6 +312,8 @@ def run(
                 logs = app.compose("logs", "--no-color", *scrapers, "middleware", "normalizer")
                 counted = count_logs(logs.splitlines()).most_common(40)
                 _print("Logs", (f"{count:5} {text}" for text, count in counted))
+            except Exception as error:  # Do not hide the first error.
+                problems.append(f"no logs: {safe_error(error)}")
             finally:
                 app.remove()  # Always, because a live scraper would go on forever.
 

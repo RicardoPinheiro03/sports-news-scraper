@@ -117,6 +117,7 @@ def test_website_words_in_the_app_are_counted() -> None:
         ("https://www.abola.pt/noticias/golo,segredo;'-1?x=/a", "www.abola.pt (article)"),
         ("https://www.record.pt/a/detalhe/segredo?x=1; next", "www.record.pt (article) next"),
         ("https://www.record.pt/segredo/amp", "www.record.pt (other page)"),
+        ("not allowed: abola://noticias/segredo-1", "not allowed: (another website) (other page)"),
         ("https://segredo.pt/x", "(another website) (other page)"),
         ("https://www.abola.pt/robots.txt: 500", "www.abola.pt/robots.txt 500"),
         ("https://www.abola.pt", "www.abola.pt (other page)"),
@@ -198,8 +199,8 @@ def test_capitals_with_a_tilde_are_not_strange() -> None:
     articles = [_article(title="NÃO HÁ CAMPEÃO"), _article(website="record", title="SÃO PAULO")]
     list(describe_articles(articles, problems))
     assert problems == []
-    blocks = [{"type": "paragraph", "text": text} for text in ("NÃO", "nÃ£o")]
-    assert "parts with broken letters or HTML: 1" in list(describe([Text("<p>a</p>", blocks)]))
+    blocks = [{"type": "paragraph", "text": text} for text in ("NÃO", "nÃ£o", "Ã‰poca")]
+    assert "parts with broken letters or HTML: 2" in list(describe([Text("<p>a</p>", blocks)]))
 
 
 @pytest.mark.parametrize(
@@ -241,9 +242,14 @@ class _BrokenApp:
         _BrokenApp.removed += 1
 
 
-def test_containers_are_removed_also_when_the_logs_fail(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_containers_are_removed_also_when_the_logs_fail(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr("run.App", _BrokenApp)
     assert main([]) == 2
+    output = capsys.readouterr().out
+    assert "no logs: OSError" in output
+    assert "the run stopped: ValueError" in output
     assert _BrokenApp.removed == 2  # Before the start, and at the end.
 
 
