@@ -78,7 +78,7 @@ Open `https://` and your app name. The certificates come from Let's Encrypt in t
 
 ## Open the news to everybody
 
-Without this step, only your accounts can read the news. For a demonstration, you can open the made-up news. Everybody with the address can then read it. The button "Entrar" stays, and signing in still works.
+Without this step, only your accounts can read the news. For a demonstration, you can open the made-up news. Everybody with the address can then read it. The button "Entrar" is then hidden. You can still sign in at `/oauth2/authorization/keycloak` of your app address.
 
 In `.env`, add `:compose.open.yaml` to the end of the line `COMPOSE_FILE`. If there is no such line, add `COMPOSE_FILE=compose.yaml:compose.open.yaml`. Then run:
 
