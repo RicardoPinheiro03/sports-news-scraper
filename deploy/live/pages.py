@@ -97,7 +97,7 @@ def pieces(raw: str) -> list[Piece]:
 
 def _chain(element: html.HtmlElement) -> str:
     chain = [element, *element.iterancestors()][:-1]  # Without the parent that we made.
-    return " > ".join(_name(e) for e in reversed(chain[:3])) or "(no element)"
+    return " > ".join(_name(e) for e in reversed(chain[:4])) or "(no element)"
 
 
 def _name(element: html.HtmlElement) -> str:
@@ -146,7 +146,8 @@ def describe(texts: Iterable[Text]) -> Iterator[str]:
             place.links += piece.only_link
             place.last += index == len(found_pieces)
             place.phrases.update(phrase for phrase in PHRASES if phrase in _folded(piece.text))
-            same[letters(piece.text)][number] = (piece, is_kept)
+            # "3 photos" and "5 photos" are the same text of the website.
+            same[re.sub(r"\d+", "0", letters(piece.text))][number] = (piece, is_kept)
 
     yield "places with text (articles, pieces, words, shown in the app, only a link, at the end):"
     for name, place in sorted(places.items(), key=lambda item: -len(item[1].articles)):

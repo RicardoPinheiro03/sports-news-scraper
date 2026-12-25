@@ -66,6 +66,11 @@ def test_description_shows_what_is_kept_and_repeated() -> None:
     assert "     3    2    0  section#article_body.text > div.promo-box-N" in lines
 
 
+def test_repeated_text_can_have_another_number() -> None:
+    texts = [Text(f"<div>{n} fotos</div>", []) for n in (3, 12, 45)]
+    assert "     3    2    0  div" in list(describe(texts))
+
+
 def test_description_has_no_word_of_an_article() -> None:
     assert "segredo" not in "\n".join(describe([_text(n) for n in range(3)])).lower()
 
