@@ -80,6 +80,8 @@ management:
 app:
   # The address of the app in the browser, without a slash at the end.
   url: ${APP_URL:}
+  # false: everybody can read the news. Use it only for made-up news.
+  sign-in-required: ${SIGN_IN_REQUIRED:true}
   keycloak:
     # The public address of the realm. It must be the same as the issuer in the tokens.
     issuer: ${KEYCLOAK_ISSUER:}
