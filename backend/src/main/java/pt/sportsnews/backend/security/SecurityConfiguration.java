@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.converter.FormHttpMessageConverter;
@@ -72,6 +73,19 @@ class SecurityConfiguration {
 
   private static final String REGISTRATION_ID = "keycloak";
   private static final String CALLBACK = "/login/oauth2/code/" + REGISTRATION_ID;
+
+  /**
+   * The addresses that open when no sign-in is required. The live stream is not one of them: its
+   * limit counts the streams of each user, and all strangers would share one.
+   */
+  private static final String[] NEWS = {
+    "/api/v1/articles",
+    "/api/v1/articles/{id:\\d+}",
+    "/api/v1/clubs",
+    "/api/v1/leagues",
+    "/api/v1/websites"
+  };
+
   private static final Duration KEYCLOAK_TIMEOUT = Duration.ofSeconds(5);
 
   /** This matches only on the management port. On the main port, it never matches. */
@@ -139,7 +153,13 @@ class SecurityConfiguration {
             Problems.signInRequired(response);
           }
         };
-    return http.authorizeHttpRequests(requests -> requests.anyRequest().access(signedIn))
+    return http.authorizeHttpRequests(
+            requests -> {
+              if (!properties.signInRequired()) {
+                requests.requestMatchers(HttpMethod.GET, NEWS).permitAll();
+              }
+              requests.anyRequest().access(signedIn);
+            })
         .oauth2Login(login ->
             login
                 .redirectionEndpoint(callback -> callback.baseUri(CALLBACK))

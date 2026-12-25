@@ -39,8 +39,21 @@ Run them with `uv run pytest e2e`, see [README.md](README.md#tests). GitHub runs
 22. Keycloak stops. Users who are signed in continue, and after the restart a new sign-in works.
 23. Everything stops and starts again. The news, the account and the sign-in are still there.
 
+## Open for the internet ([test_5_public.py](e2e/test_5_public.py))
+
+A second copy of the app runs in the public mode, with names that do not exist and certificates that it makes itself.
+
+24. A new user signs in for the first time over HTTPS, reads the news and signs out.
+25. HTTP leads to HTTPS, for both names.
+26. The sign-in name shows only the sign-in. The admin pages and the realm `master` stay closed, also with tricks in the address or a change of protocol.
+27. False headers of a stranger do not change where the sign-in leads.
+28. The owner reaches the admin pages on the server itself.
+29. The certificates stay after a restart of the web server.
+30. With the file `compose.open.yaml`, a visitor reads the news without a sign-in. The account stays closed. Without the file, the news is closed again.
+
 ## Not tested here
 
+- Real certificates from Let's Encrypt, because they need a real name and an open port.
 - Google sign-in.
 - Real news websites. The workflow "Live run" does that, see [README.md](README.md#a-run-with-real-news).
 - A scraper that can't reach RabbitMQ. It sends again at its next check, 5 minutes later, and its own tests cover this.

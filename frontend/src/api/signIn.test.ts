@@ -22,20 +22,27 @@ describe('watchSignIn', () => {
     const report = vi.fn();
     const error = new SignInRequiredError();
     await expect(call(watchSignIn(failing(error), report), signal)).rejects.toBe(error);
-    expect(report).toHaveBeenCalledOnce();
+    expect(report).toHaveBeenCalledExactlyOnceWith('sign-in');
   });
 
-  it.each(calls)('does not report another error of %s', async (_name, call) => {
+  it.each(calls)('knows nothing after another error of %s', async (_name, call) => {
     const report = vi.fn();
     const error = new NewsApiError('broken');
     await expect(call(watchSignIn(failing(error), report), signal)).rejects.toBe(error);
-    expect(report).not.toHaveBeenCalled();
+    expect(report).toHaveBeenCalledExactlyOnceWith('unknown');
+  });
+
+  it.each(calls)('reports that %s is readable', async (_name, call) => {
+    const report = vi.fn();
+    await call(watchSignIn(fakeApi(), report), signal);
+    expect(report).toHaveBeenCalledExactlyOnceWith('readable');
   });
 
   it('does not report the answer of a stopped request', async () => {
     const report = vi.fn();
     const api = watchSignIn(failing(new SignInRequiredError()), report);
     await expect(api.listClubs(AbortSignal.abort())).rejects.toThrow(SignInRequiredError);
+    await watchSignIn(fakeApi(), report).listClubs(AbortSignal.abort());
     expect(report).not.toHaveBeenCalled();
   });
 

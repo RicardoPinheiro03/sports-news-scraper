@@ -41,10 +41,11 @@ class Account:
     name: str
     password: str
     phone: Phone | None = None
+    app_url: str = APP_URL
 
 
 def enter_password(page: Page, account: Account, password: str | None = None) -> None:
-    page.goto(APP_URL)
+    page.goto(account.app_url)
     page.get_by_role("link", name="Entrar").click()
     page.locator("#username").fill(account.name)
     page.locator("#password").fill(password or account.password)
@@ -52,7 +53,7 @@ def enter_password(page: Page, account: Account, password: str | None = None) ->
 
 
 def expect_signed_in(page: Page, account: Account) -> None:
-    expect(page).to_have_url(APP_URL + "/")
+    expect(page).to_have_url(account.app_url + "/")
     expect(page.get_by_role("banner")).to_contain_text(account.name)
 
 

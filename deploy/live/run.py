@@ -2,9 +2,10 @@
 
 Usage: python live/run.py [--clubs benfica arouca] [--checks 2] [--minutes 60]
        python live/run.py --made-up      to try this script without a request to the internet
+       python live/run.py --running      to describe the app that already runs in this folder
 
-Without --made-up, it sends real requests to the newspapers. So run it only when the owner wants
-it, and never while another computer reads the same websites.
+The last one only reads. The first one sends real requests to the newspapers. So run it only when
+the owner wants it, and never while another computer reads the same websites.
 """
 
 import argparse
@@ -30,6 +31,8 @@ from storage import read_object
 WEBSITES = ("abola", "record")
 HOSTS = {"www.abola.pt", "abola.pt", "www.record.pt", "record.pt"}
 CLUB_MAP = DEPLOY.parent / "scraper/config/clubs.toml"
+NEWEST = 5
+"""Checks of each website to show, when the app already runs for a long time."""
 OPENED = 3
 """Articles of each website that the browser opens, on a phone and on a computer."""
 
@@ -57,6 +60,13 @@ class WrongTitleError(Exception):
 
 class TooWideError(Exception):
     """The page is wider than the screen."""
+
+
+class RunningApp(App):
+    """The app that the owner started in this folder. Only look at it."""
+
+    def __init__(self) -> None:
+        self._environ = dict(os.environ)
 
 
 class ProblemList(list[str]):
@@ -267,6 +277,41 @@ def open_article(page: Page, article: Row, width: int, is_on_first_page: bool) -
         raise TooWideError
 
 
+def read_settings(env_file: Path) -> dict[str, str]:
+    lines = env_file.read_text("utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if re.match(r"[A-Z_]+=", line))
+
+
+def describe_news(
+    app: App, settings: Mapping[str, str], checks: list[Row], problems: ProblemList
+) -> list[Row]:
+    articles: list[Row] = json.loads(app.sql(ARTICLES))
+    _print("Checks", describe_checks(checks, problems))
+    _print("Articles", describe_articles(articles, problems))
+    for website in WEBSITES:
+        own = [row for row in articles if row["website"] == website]
+        _print(f"Text of {website}", describe(read_texts(app, settings, own)))
+    return articles
+
+
+def print_logs(app: App, scrapers: Iterable[str]) -> None:
+    logs = app.compose("logs", "--no-color", *scrapers, "middleware", "normalizer")
+    counted = count_logs(logs.splitlines()).most_common(40)
+    _print("Logs", (f"{count:5} {text}" for text, count in counted))
+
+
+def look_at_running_app(app: App, settings: Mapping[str, str], problems: ProblemList) -> None:
+    """It starts, stops and changes nothing."""
+    checks = json.loads(app.sql(CHECKS))
+    newest = [
+        row
+        for website in WEBSITES
+        for row in [check for check in checks if check["website"] == website][-NEWEST:]
+    ]
+    describe_news(app, settings, newest, problems)
+    print_logs(app, WEBSITES)
+
+
 def run(
     clubs: Sequence[str], checks: int, minutes: float, made_up: bool, problems: ProblemList
 ) -> None:
@@ -282,11 +327,7 @@ def run(
             COMPOSE_FILE=os.pathsep.join(["compose.yaml", "live/compose.yaml"]),
             LIVE_CLUBS=str(club_folder),
         )
-        settings = dict(
-            line.split("=", 1)
-            for line in (folder / "env").read_text("utf-8").splitlines()
-            if re.match(r"[A-Z_]+=", line)
-        )
+        settings = read_settings(folder / "env")
         scrapers = [f"{website}-demo" if made_up else website for website in WEBSITES]
         app.remove()
         try:
@@ -297,21 +338,14 @@ def run(
             # Now nothing changes while we look, and the newspapers get no more requests.
             for scraper in scrapers:
                 app.stop_part(scraper)
-            articles: list[Row] = json.loads(app.sql(ARTICLES))
-            _print("Checks", describe_checks(json.loads(app.sql(CHECKS)), problems))
-            _print("Articles", describe_articles(articles, problems))
-            for website in WEBSITES:
-                own = [row for row in articles if row["website"] == website]
-                _print(f"Text of {website}", describe(read_texts(app, settings, own)))
+            articles = describe_news(app, settings, json.loads(app.sql(CHECKS)), problems)
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(executable_path=os.environ.get("E2E_BROWSER"))
                 _print("App", look_as_user(app, browser, articles, problems))
                 browser.close()
         finally:
             try:
-                logs = app.compose("logs", "--no-color", *scrapers, "middleware", "normalizer")
-                counted = count_logs(logs.splitlines()).most_common(40)
-                _print("Logs", (f"{count:5} {text}" for text, count in counted))
+                print_logs(app, scrapers)
             except Exception as error:  # Do not hide the first error.
                 problems.append(f"no logs: {safe_error(error)}")
             finally:
@@ -339,12 +373,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--clubs", nargs="*", default=[], help="default: all clubs")
     parser.add_argument("--checks", type=int, default=2, help="checks of each website")
     parser.add_argument("--minutes", type=float, default=60, help="the longest time to wait")
-    parser.add_argument("--made-up", action="store_true", help="use the made-up news")
+    kind = parser.add_mutually_exclusive_group()
+    kind.add_argument("--running", action="store_true", help="only look at the app that runs")
+    kind.add_argument("--made-up", action="store_true", help="use the made-up news")
     args = parser.parse_args(argv)
     problems = ProblemList()
     stopped = 0
     try:
-        run(args.clubs, args.checks, args.minutes, args.made_up, problems)
+        if args.running:
+            look_at_running_app(RunningApp(), read_settings(DEPLOY / ".env"), problems)
+        else:
+            run(args.clubs, args.checks, args.minutes, args.made_up, problems)
     except (Exception, KeyboardInterrupt) as error:
         # Python would print the message, and it could have a title.
         problems.append(f"the run stopped: {safe_error(error)}")

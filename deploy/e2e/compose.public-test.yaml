@@ -1,0 +1,8 @@
+# Only for the tests of the public mode: certificates that Caddy makes itself, and other ports.
+services:
+  web:
+    environment:
+      CERTIFICATES: local_certs
+    ports: !override
+      - "127.0.0.1:18081:8080"
+      - "127.0.0.1:18443:8443"

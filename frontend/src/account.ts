@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionApi, User } from './api/session';
-import { SIGNED_OUT_API, watchSignIn } from './api/signIn';
+import { SIGNED_OUT_API, watchSignIn, type Access } from './api/signIn';
 import type { NewsApi } from './api/types';
 
 interface Options {
@@ -16,6 +16,8 @@ interface Options {
 export interface AccountState {
   /** Null when nobody is signed in: only a 401 says that. */
   user: User | null | 'loading' | 'failed';
+  /** False while everybody can read the news, and until the first answer of the news. */
+  needsSignIn: boolean;
   /** True while a pressed button does its work. */
   busy: boolean;
   /** Asks again who is signed in. */
@@ -35,6 +37,12 @@ interface Visit {
   owner: string | null | undefined;
   /** True from the moment that the browser shows an old copy of the page until `/me` answers. */
   oldCopy: boolean;
+}
+
+/** One 401 stays true until a reload: a late answer can be from before the session ended. */
+function accessAfterAnswer(last: Access | null, next: Access): Access {
+  if (last === 'sign-in' || next === 'sign-in') return 'sign-in';
+  return next === 'unknown' ? (last ?? next) : next;
 }
 
 const newVisit = (last: Visit, owner: string | null): Visit => ({
@@ -60,6 +68,8 @@ export function useAccount({ newsApi, session, openPage, onNotice }: Options): A
     owner: undefined,
     oldCopy: false,
   });
+  // What the news said until now. Null before the first answer.
+  const [access, setAccess] = useState<Access | null>(null);
   const request = useRef<AbortController>(null);
 
   const check = useCallback(async (from: SessionApi) => {
@@ -101,7 +111,9 @@ export function useAccount({ newsApi, session, openPage, onNotice }: Options): A
   const { page } = visit;
   const api = useMemo(() => {
     if (page.signedOut) return SIGNED_OUT_API;
-    return watchSignIn(newsApi, () => {
+    return watchSignIn(newsApi, (next) => {
+      setAccess((last) => accessAfterAnswer(last, next));
+      if (next !== 'sign-in') return;
       setVisit((last) => ({ ...last, owner: null }));
       setUser(null);
     });
@@ -132,5 +144,9 @@ export function useAccount({ newsApi, session, openPage, onNotice }: Options): A
     setBusy(false);
   }
 
-  return { user, busy, retry, signOut, api, visit: page.number };
+  // Without a session, news that we can read is open to everybody.
+  const needsSignIn =
+    session === null || page.signedOut || access === 'sign-in' || access === 'unknown';
+
+  return { user, needsSignIn, busy, retry, signOut, api, visit: page.number };
 }

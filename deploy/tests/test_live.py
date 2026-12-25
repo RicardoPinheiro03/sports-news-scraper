@@ -14,6 +14,7 @@ from run import (
     describe_checks,
     hide,
     main,
+    read_settings,
     write_clubs,
 )
 from storage import sign
@@ -251,6 +252,43 @@ def test_containers_are_removed_also_when_the_logs_fail(
     assert "no logs: OSError" in output
     assert "the run stopped: ValueError" in output
     assert _BrokenApp.removed == 2  # Before the start, and at the end.
+
+
+class _LiveApp:
+    """An app that runs. Only questions are allowed."""
+
+    def sql(self, query: str) -> str:
+        if "FROM checks" in query:
+            row = {"found": 1, "new": 0, "failed": 0, "error": None, "seconds": 9}
+            return json.dumps(
+                [{"website": website, **row} for website in ("abola", "record") for _ in range(9)]
+            )
+        texts = {"raw_text_key": None, "clean_text_key": None, "is_premium": True}
+        return json.dumps([_article(**texts), _article(**texts, website="record")])
+
+    def compose(self, *args: str) -> str:
+        assert args[0] in ("logs", "ps")
+        return "normalizer-1  | website=abola code=OK parts=3 ms=4" if args[0] == "logs" else ""
+
+    def run(self, *_: str) -> str:
+        return ""
+
+
+def test_app_that_runs_is_only_described(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("run.RunningApp", _LiveApp)
+    monkeypatch.setattr("run.read_settings", lambda _: {})
+    assert main(["--running"]) == 0
+    output = capsys.readouterr().out
+    assert "record, check 5:" in output
+    assert "check 6:" not in output
+    assert "normalizer: abola OK" in output
+
+
+def test_settings_are_read_from_the_file(tmp_path: Path) -> None:
+    (tmp_path / "env").write_text("# note\nA_KEY=x=y\n\n", "utf-8")
+    assert read_settings(tmp_path / "env") == {"A_KEY": "x=y"}
 
 
 def test_signature_is_the_one_of_the_aws_example() -> None:

@@ -9,11 +9,11 @@ interface Props {
   onNotice: (text: string | null) => void;
 }
 
-/** The end of the header: "Entrar", or the name of the user and "Sair". */
+/** The end of the header: "Entrar" when it is needed, or the name of the user and "Sair". */
 export function Account({ signInUrl, account, onNotice }: Props) {
-  const { user, busy, retry, signOut } = account;
+  const { user, needsSignIn, busy, retry, signOut } = account;
 
-  if (user === 'loading') {
+  if (user === 'loading' || (user === null && !needsSignIn)) {
     return (
       <span className="button account-unknown" aria-hidden="true">
         Entrar
