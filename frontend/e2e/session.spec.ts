@@ -5,10 +5,13 @@ import { expect, test, type Page } from '@playwright/test';
 const LOGOUT = 'https://id.example/logout';
 const LONG_NAME = 'Maria Francisca de Albuquerque e Vasconcelos '.repeat(3).trim();
 
-async function fakeBackend(page: Page, name: string | null) {
+/** With `open`, everybody can read the news. */
+async function fakeBackend(page: Page, name: string | null, open = false) {
   await page.route('**/api/**', (route) => route.fulfill({ status: 404 }));
   await page.route('**/api/v1/articles*', (route) =>
-    route.fulfill({ json: { articles: [], nextCursor: null } }),
+    route.fulfill(
+      name !== null || open ? { json: { articles: [], nextCursor: null } } : { status: 401 },
+    ),
   );
   await page.route('**/api/v1/me', (route) =>
     name === null
@@ -48,6 +51,23 @@ test('shows "Entrar" to a user who is not signed in', async ({ page }) => {
     '/oauth2/authorization/keycloak',
   );
   await expect(signOutButton(page)).toHaveCount(0);
+});
+
+test('hides "Entrar" while everybody can read the news, and keeps the header', async ({ page }) => {
+  await fakeBackend(page, null, true);
+  const me = page.waitForResponse('**/api/v1/me');
+  await page.goto('/?clube=porto');
+  await me;
+  await expect(page.getByText('Ainda não há notícias aqui')).toBeVisible();
+  await expect(page.getByText('Entrar', { exact: true })).toBeHidden();
+  await expect(page.getByRole('banner').getByRole('link')).toHaveCount(0);
+  expect((await page.getByRole('banner').boundingBox())?.height).toBe(64);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  // The sign-in is on again.
+  await page.route('**/api/v1/articles*', (route) => route.fulfill({ status: 401 }));
+  await page.getByRole('link', { name: 'Benfica' }).click();
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Entrar' })).toBeVisible();
 });
 
 test('does not show "Entrar" or move the page before the answer', async ({ page }) => {

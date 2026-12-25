@@ -14,7 +14,7 @@
   white-space: nowrap;
 }
 
-/* Keeps the space of the button until we know if somebody is signed in. */
+/* Keeps the space of the button until we know if somebody is signed in, or while nobody needs it. */
 .account-unknown {
   visibility: hidden;
 }
