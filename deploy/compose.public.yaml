@@ -1,0 +1,42 @@
+# Opens the app for the internet, with HTTPS. Use it together with compose.yaml:
+# ./new-env.sh --public <app name> <sign-in name> puts both files in .env.
+#
+# Only the web server is open, on the ports 80 and 443. Keycloak keeps its port for this computer
+# only: that is the one way to its admin pages.
+services:
+  web:
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.public", "--adapter", "caddyfile"]
+    environment:
+      APP_HOST: "${APP_HOST:?run ./new-env.sh --public first}"
+      SIGN_IN_HOST: "${SIGN_IN_HOST:?run ./new-env.sh --public first}"
+      CERTIFICATES: ""
+      XDG_DATA_HOME: /certificates
+    ports: !override
+      - "80:8080"
+      - "443:8443"
+    volumes:
+      # Let's Encrypt gives only a few certificates each week, so a restart must not lose them.
+      - certificates:/certificates
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  keycloak:
+    environment:
+      KC_HOSTNAME: "https://${SIGN_IN_HOST}"
+      KC_HOSTNAME_ADMIN: "http://localhost:${SIGN_IN_PORT:-8180}"
+      # Caddy replaces these headers of the browser.
+      KC_PROXY_HEADERS: xforwarded
+      APP_URL: "https://${APP_HOST}"
+      ANDROID_REDIRECT_URL: "https://${APP_HOST}/android"
+
+  backend:
+    environment:
+      APP_URL: "https://${APP_HOST}"
+      KEYCLOAK_ISSUER: "https://${SIGN_IN_HOST}/realms/sports-news"
+
+volumes:
+  certificates:

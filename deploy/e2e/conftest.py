@@ -1,10 +1,9 @@
-import os
 from collections.abc import Iterator
 
 import pytest
 from account import Account, sign_in_first_time
-from app import DEPLOY, App, Reader
-from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
+from app import DEPLOY, App, Reader, open_browser
+from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_playwright
 
 
 @pytest.fixture(scope="session")
@@ -21,12 +20,17 @@ def app(tmp_path_factory: pytest.TempPathFactory) -> Iterator[App]:
 
 
 @pytest.fixture(scope="session")
-def browser() -> Iterator[Browser]:
+def playwright() -> Iterator[Playwright]:
+    """One for all tests, because two at the same time do not work."""
     with sync_playwright() as playwright:
-        # E2E_BROWSER is the path of an installed Chromium. Without it, Playwright uses its own.
-        browser = playwright.chromium.launch(executable_path=os.environ.get("E2E_BROWSER"))
-        yield browser
-        browser.close()
+        yield playwright
+
+
+@pytest.fixture(scope="session")
+def browser(playwright: Playwright) -> Iterator[Browser]:
+    browser = open_browser(playwright)
+    yield browser
+    browser.close()
 
 
 def _new_context(browser: Browser) -> BrowserContext:

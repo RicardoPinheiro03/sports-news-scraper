@@ -8,13 +8,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from playwright.sync_api import BrowserContext
+from playwright.sync_api import Browser, BrowserContext, Playwright
 
 DEPLOY = Path(__file__).parents[1]
 PROJECT = "sports-news-e2e"
 APP_URL = "http://localhost:18080"
 SIGN_IN_URL = "http://localhost:18180"
+PUBLIC = ("--public", "news.test", "sign-in.test")
 SETTINGS = {"APP_PORT=8080": "APP_PORT=18080", "SIGN_IN_PORT=8180": "SIGN_IN_PORT=18180"}
+# The public mode has its own port for the admin pages, because both apps run at the same time.
+PUBLIC_SETTINGS = {"SIGN_IN_PORT=8180": "SIGN_IN_PORT=18280"}
 
 # Runs in the image of the scraper, so the message takes the same way as real news.
 PUBLISH = """
@@ -39,6 +42,11 @@ def wait_for[T](what: str, look: Callable[[], T | None], seconds: float = 60) ->
         time.sleep(0.5)
 
 
+def open_browser(playwright: Playwright, *args: str) -> Browser:
+    # E2E_BROWSER is the path of an installed Chromium. Without it, Playwright uses its own.
+    return playwright.chromium.launch(executable_path=os.environ.get("E2E_BROWSER"), args=args)
+
+
 def news(number: str, **changes: object) -> dict[str, Any]:
     """One made-up article, as the scraper sends it. The number makes it unique."""
     return {
@@ -58,11 +66,13 @@ def news(number: str, **changes: object) -> dict[str, Any]:
 class App:
     """Its own project, volumes and ports, so it does not touch an app that already runs."""
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, public: bool = False) -> None:
         env_file = folder / "env"
-        subprocess.run([DEPLOY / "new-env.sh", env_file], check=True, capture_output=True)
+        mode = PUBLIC if public else ()
+        subprocess.run([DEPLOY / "new-env.sh", *mode, env_file], check=True, capture_output=True)
         text = env_file.read_text("utf-8")
-        for old, new in SETTINGS.items():
+        settings = PUBLIC_SETTINGS if public else SETTINGS
+        for old, new in settings.items():
             assert old in text
             text = text.replace(old, new)
         env_file.write_text(text, "utf-8")
@@ -74,6 +84,9 @@ class App:
             if key not in names and not key.startswith("COMPOSE_")
         }
         self._environ |= {"COMPOSE_PROJECT_NAME": PROJECT, "COMPOSE_ENV_FILES": str(env_file)}
+        if public:
+            files = "compose.yaml:compose.public.yaml:e2e/compose.public-test.yaml"
+            self._environ |= {"COMPOSE_FILE": files, "COMPOSE_PROJECT_NAME": f"{PROJECT}-public"}
 
     def run(self, *command: str | Path, text: str | None = None, seconds: float = 120) -> str:
         done = subprocess.run(
