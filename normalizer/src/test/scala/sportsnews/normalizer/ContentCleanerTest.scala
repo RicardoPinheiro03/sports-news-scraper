@@ -277,6 +277,39 @@ class ContentCleanerTest extends munit.FunSuite:
     "a box with much text that is never shown",
     s"<div class='newsletter'>Assine<form>$longText</form><p hidden>$longText</p></div>"
   )
+  // The form of the real pages of 2026-12-25, with other words.
+  private val card =
+    "<div><a class='group/article relative' href='/x'><div class='flex flex-col'>" +
+      "<div class='flex flex-row'>Liga</div>Outra notícia</div></a></div>"
+  checkRemoved("a card with another article of A Bola", card)
+  test("keeps such a card on another website, where it is not known"):
+    assertEquals(
+      ContentCleaner.clean("record", s"<div><p>Antes.</p>$card</div>").blocks,
+      Vector(Paragraph("Antes."), Paragraph("Liga"), Paragraph("Outra notícia"))
+    )
+  checkRemoved("two such cards", card + card)
+  check("removes such a card inside a paragraph", s"<p>Antes.$card</p><p>Depois.</p>")(
+    Paragraph("Antes."),
+    Paragraph("Depois.")
+  )
+  check(
+    "keeps a link with the name of a card in a sentence",
+    "<p>O <a class='group/article' href='/x'>Benfica</a> ganhou.</p>"
+  )(Paragraph("O Benfica ganhou."))
+  checkKept(
+    "a card with much text, for example when its link is never closed",
+    s"<a class='group/article'><div>$longText</div></a>"
+  )(Paragraph(longText))
+  check(
+    "removes only the link of an Instagram post",
+    "<blockquote class='instagram-media'><a href='/x'><div><div>Ver esta publicação no Instagram" +
+      "</div></div></a><p>Foi uma honra.</p><p><a href='/x'>Uma publicação de alguém</a></p>" +
+      "</blockquote>"
+  )(Quote("Foi uma honra."), Quote("Uma publicação de alguém"))
+  checkKept(
+    "the words of a post on X",
+    "<div class='embed'><blockquote class='twitter-tweet'><p>Que jogo!</p>Alguém (@x)</blockquote></div>"
+  )(Quote("Que jogo!"), Quote("Alguém (@x)"))
   checkRemoved("an advert with much text", s"<div class='publicidade'><p>$longText</p></div>")
   checkRemoved("a heading in an ad box", "<div id='div-gpt-ad-123-0'><h2>lixo</h2></div>")
 

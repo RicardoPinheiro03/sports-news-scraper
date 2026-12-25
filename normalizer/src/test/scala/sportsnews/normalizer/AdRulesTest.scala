@@ -84,9 +84,13 @@ class AdRulesTest extends munit.FunSuite:
     )
     for (value, kind) <- cases do assertEquals(rules.kindOf(value), kind, value)
 
-  test("both websites and an unknown one use the general rules"):
-    List("abola", "record", "outro", "").foreach: website =>
+  test("Record and an unknown website use the general rules"):
+    List("record", "outro", "").foreach: website =>
       assertEquals(AdRules.forWebsite(website), AdRules.general)
+
+  test("only A Bola has the card with another article"):
+    assertEquals(AdRules.forWebsite("abola").kindOf("group/article relative"), NameKind.Box)
+    assertEquals(AdRules.general.kindOf("group/article relative"), NameKind.Unknown)
 
   test("extra rules are added to the general ones"):
     val extra = AdRules(

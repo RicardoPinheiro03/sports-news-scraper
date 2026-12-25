@@ -247,9 +247,10 @@ private[normalizer] object ArticleHtml:
           if name == "a" || rules.elements(name) || isHidden(element) then room
           else element.childNodes.asScala.foldLeft(room)(roomAfter)
         case _ => room
-      roomAfter(maxAdText, box) < 0
+      // Not the box itself: when it is a link, its own text counts, but not the links inside it.
+      box.childNodes.asScala.foldLeft(maxAdText)(roomAfter) < 0
 
-  /** The most text outside of links that a box with ads, shares or related news can have. */
+  /** The most text outside of inner links that a box with ads, shares or related news can have. */
   private val maxAdText = 200
 
   /** With an image, the caption is about the image. */
