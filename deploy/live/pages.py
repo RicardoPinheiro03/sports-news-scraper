@@ -27,7 +27,7 @@ PHRASES = (
     "a bola tv", "cookies", "javascript", "continua a ler", "exclusivo",
 )  # fmt: skip
 MIN_ARTICLES = 3
-"""A text or a place in this many articles belongs to the website, not to one article."""
+"""A text in this many articles belongs to the website, not to one article."""
 
 
 @dataclass(frozen=True)
@@ -58,6 +58,8 @@ class _Place:
     words: int = 0
     kept: int = 0
     links: int = 0
+    last: int = 0
+    phrases: Counter[str] = field(default_factory=Counter)
 
 
 def pieces(raw: str) -> list[Piece]:
@@ -102,13 +104,14 @@ def _name(element: html.HtmlElement) -> str:
     identity = f"#{element.get('id')}" if element.get("id") else ""
     classes = "".join(f".{name}" for name in element.get("class", "").split()[:3])
     # A number or a long name could be about one article.
-    name = re.sub(r"[^\w.#-]", "", re.sub(r"\d+", "N", f"{element.tag}{identity}{classes}"))
+    name = re.sub(r"[^\w.#/:-]", "", re.sub(r"\d+", "N", f"{element.tag}{identity}{classes}"))
     return name[:60]
 
 
 def letters(text: str) -> str:
-    """Only letters and digits, so that a repaired space or sign makes no difference."""
-    return "".join(c for c in unicodedata.normalize("NFKC", text).lower() if c.isalnum())
+    """Only the words, with a space around each. A repaired space or sign makes no difference."""
+    words = re.findall(r"\w+", unicodedata.normalize("NFKC", text).lower())
+    return f" {' '.join(words)} " if words else ""
 
 
 def _folded(text: str) -> str:
@@ -132,7 +135,8 @@ def describe(texts: Iterable[Text]) -> Iterator[str]:
     same: dict[str, dict[int, tuple[Piece, bool]]] = defaultdict(dict)
     for number, text in enumerate(texts):
         clean = letters(" ".join(block_text(block) for block in text.blocks))
-        for piece in pieces(text.raw):
+        found_pieces = pieces(text.raw)
+        for index, piece in enumerate(found_pieces, start=1):
             is_kept = letters(piece.text) in clean
             place = places[piece.place]
             place.articles.add(number)
@@ -140,21 +144,17 @@ def describe(texts: Iterable[Text]) -> Iterator[str]:
             place.words += piece.words
             place.kept += is_kept
             place.links += piece.only_link
+            place.last += index == len(found_pieces)
+            place.phrases.update(phrase for phrase in PHRASES if phrase in _folded(piece.text))
             same[letters(piece.text)][number] = (piece, is_kept)
 
-    yield "places with text (articles, pieces, words, shown in the app, only a link):"
-    rare = _Place()
+    yield "places with text (articles, pieces, words, shown in the app, only a link, at the end):"
     for name, place in sorted(places.items(), key=lambda item: -len(item[1].articles)):
-        if len(place.articles) < MIN_ARTICLES:
-            rare.articles |= place.articles
-            rare.pieces += place.pieces
-            rare.words += place.words
-            rare.kept += place.kept
-            rare.links += place.links
-        else:
-            yield f"  {_numbers(place)}  {name}"
-    if rare.pieces:
-        yield f"  {_numbers(rare)}  (places in fewer than {MIN_ARTICLES} articles)"
+        words = ", ".join(f"{phrase!r} {count}" for phrase, count in place.phrases.most_common(5))
+        yield (
+            f"  {len(place.articles):4} {place.pieces:5} {place.words:6} {place.kept:5} "
+            f"{place.links:5} {place.last:5}  {name}{f'  [{words}]' if words else ''}"
+        )
 
     yield f"the same text in at least {MIN_ARTICLES} articles (articles, words, shown in the app):"
     for found in sorted(same.values(), key=len, reverse=True):
@@ -163,12 +163,6 @@ def describe(texts: Iterable[Text]) -> Iterator[str]:
             shown = sum(is_kept for _, is_kept in found.values())
             link = ", only a link" if piece.only_link else ""
             yield f"  {len(found):4} {piece.words:4} {shown:4}  {piece.place}{link}"
-
-
-def _numbers(place: _Place) -> str:
-    return (
-        f"{len(place.articles):4} {place.pieces:5} {place.words:6} {place.kept:5} {place.links:5}"
-    )
 
 
 def _describe_blocks(texts: list[Text]) -> Iterator[str]:

@@ -214,13 +214,17 @@ def look_as_user(
     page.on("console", lambda m: errors.append("console") if m.type == "error" else None)
     page.on("pageerror", lambda _: errors.append("page"))
     opened = 0
+    first_page = {int(article["id"]) for article in reader.get("/api/v1/articles")["articles"]}
     for website in WEBSITES:
         ids = [row["id"] for row in articles if row["website"] == website and row["clean_text_key"]]
-        for number in ids[-OPENED:]:
+        for number in sorted(ids, key=lambda number: number not in first_page)[:OPENED]:
             for width in (390, 1280):
                 page.set_viewport_size({"width": width, "height": 844})
-                page.goto(APP_URL)
-                page.get_by_role("link", name=shown[number]["title"]).first.click()
+                if number in first_page:
+                    page.goto(APP_URL)
+                    page.get_by_role("link", name=shown[number]["title"]).first.click()
+                else:
+                    page.goto(f"{APP_URL}/artigo/{number}")
                 heading = page.get_by_role("heading", level=1)
                 heading.wait_for()
                 is_right = heading.inner_text().split() == shown[number]["title"].split()

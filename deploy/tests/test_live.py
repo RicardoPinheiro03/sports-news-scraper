@@ -61,7 +61,8 @@ def test_pieces_are_cut_at_blocks_and_lose_nothing() -> None:
 
 def test_description_shows_what_is_kept_and_repeated() -> None:
     lines = list(describe([_text(n) for n in range(3)]))
-    assert "     3     3      6     0     0  section#article_body.text > div.promo-box-N" in lines
+    place = "section#article_body.text > div.promo-box-N"
+    assert f"     3     3      6     0     0     0  {place}  ['canal' 3]" in lines
     assert "     3    2    0  section#article_body.text > div.promo-box-N" in lines
 
 
@@ -69,10 +70,11 @@ def test_description_has_no_word_of_an_article() -> None:
     assert "segredo" not in "\n".join(describe([_text(n) for n in range(3)])).lower()
 
 
-def test_rare_places_have_no_name() -> None:
-    output = "\n".join(describe([_text(1)]))
-    assert "promo-box" not in output
-    assert "places in fewer than 3 articles" in output
+def test_part_of_a_word_does_not_count_as_shown() -> None:
+    blocks = [{"type": "paragraph", "text": "O público"}]
+    lines = list(describe([Text("<p>O público</p><div>Pub</div>", blocks)]))
+    assert "     1     1      1     0     0     1  div" in lines
+    assert "     1     1      2     1     0     0  p" in lines
 
 
 def test_no_texts() -> None:
