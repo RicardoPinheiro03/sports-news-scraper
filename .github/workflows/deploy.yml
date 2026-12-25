@@ -31,7 +31,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy demo setup e2e tests
+      - run: uv run mypy demo setup e2e live tests
       - run: uv run pytest
 
   end-to-end:

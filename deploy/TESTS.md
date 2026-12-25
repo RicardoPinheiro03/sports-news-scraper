@@ -41,7 +41,8 @@ Run them with `uv run pytest e2e`, see [README.md](README.md#tests). GitHub runs
 
 ## Not tested here
 
-- Real news websites, and Google sign-in.
+- Google sign-in.
+- Real news websites. The workflow "Live run" does that, see [README.md](README.md#a-run-with-real-news).
 - A scraper that can't reach RabbitMQ. It sends again at its next check, 5 minutes later, and its own tests cover this.
 - Many users at the same time.
 - The loss of a disk. There are no backups yet.

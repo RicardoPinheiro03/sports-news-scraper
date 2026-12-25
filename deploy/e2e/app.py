@@ -58,7 +58,8 @@ def news(number: str, **changes: object) -> dict[str, Any]:
 class App:
     """Its own project, volumes and ports, so it does not touch an app that already runs."""
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, **environ: str) -> None:
+        """`environ` changes settings of Compose, for example COMPOSE_PROFILES."""
         env_file = folder / "env"
         subprocess.run([DEPLOY / "new-env.sh", env_file], check=True, capture_output=True)
         text = env_file.read_text("utf-8")
@@ -74,6 +75,7 @@ class App:
             if key not in names and not key.startswith("COMPOSE_")
         }
         self._environ |= {"COMPOSE_PROJECT_NAME": PROJECT, "COMPOSE_ENV_FILES": str(env_file)}
+        self._environ |= environ
 
     def run(self, *command: str | Path, text: str | None = None, seconds: float = 120) -> str:
         done = subprocess.run(

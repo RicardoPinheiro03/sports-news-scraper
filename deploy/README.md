@@ -89,10 +89,22 @@ The admin page of Keycloak is <http://localhost:8180/admin>. The name is `admin`
 ```bash
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy demo setup e2e tests
+uv run mypy demo setup e2e live tests
 uv run pytest                               # the setup and the scripts, some seconds
 
 docker compose build                        # after ./new-env.sh
 uv run playwright install chromium          # one time
 uv run pytest e2e                           # everything together, about 5 minutes
 ```
+
+## A run with real news
+
+The workflow "Live run" on GitHub starts all parts, reads real news, looks at the app as a user, and lists what went wrong. It runs only when someone starts it, or adds the label `live-check` to a pull request. The normal run reads two clubs. Its output has numbers and names of HTML elements, and never a title or text, because everybody can read it.
+
+```bash
+export PYTHONPATH=e2e
+uv run python live/run.py --made-up --checks 1        # try the script, without the internet
+uv run python live/run.py --clubs benfica arouca      # real requests, about 15 minutes
+```
+
+It uses its own containers and data, and deletes them at the end. Stop your own `live` app first, because the websites would get twice as many requests.

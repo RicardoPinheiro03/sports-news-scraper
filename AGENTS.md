@@ -170,7 +170,7 @@ For all parts together, in the `deploy/` folder. All but the first four need Doc
 uv sync
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy demo setup e2e tests
+uv run mypy demo setup e2e live tests
 uv run pytest
 ./new-env.sh            # only when there is no .env
 docker compose build
