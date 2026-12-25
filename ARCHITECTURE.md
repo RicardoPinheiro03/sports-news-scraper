@@ -401,7 +401,7 @@ The main idea: one broken part must not lose news or stop the other parts.
 - Blocked (401, 403 or a CAPTCHA): stop checking this website for 24 hours, then send one request. If it is still blocked, wait 24 hours again. Do not try to get around the block.
 - `robots.txt` can't be read: skip this check and try again at the next one.
 - A page has no news, or a free article has no text: report an error. The layout has probably changed.
-- Two pages in a row do not answer: stop this check, and check less often.
+- Two pages in a row do not answer: stop this check, and check less often. A page that has already used its 3 tries does not count.
 - One page keeps failing: after 3 tries, wait 24 hours before the next one. After 3 tries without an answer, wait 1 hour. The other pages continue. If more club pages fail than work, only check less often. To know this, read some other club pages too.
 - One page is blocked two times, but the others work: continue with the others, and try this one again after 7 days.
 

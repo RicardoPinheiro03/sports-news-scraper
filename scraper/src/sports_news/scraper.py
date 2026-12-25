@@ -205,10 +205,11 @@ class Scraper:
         )
         while waiting:
             club, page = waiting.popleft()
+            known = self._memory.has_used_tries(page.url, "", Failure.TEMPORARY)
             try:
                 self._refresh(page, club)
             except ScraperError as error:
-                if self._must_stop(error):
+                if self._must_stop(error, known):
                     self._mark_failure(page.url, "", error)
                     self._mark_broken(broken, silent + len(problems) + 1, good)
                     self._is_skipped(club, page, report)
@@ -265,9 +266,15 @@ class Scraper:
             # Do not request a missing or changed page at every check, forever.
             self._memory.mark_failed(url, title, Failure.BROKEN)
 
-    def _must_stop(self, error: Exception) -> bool:
-        """True when the next page would probably fail too."""
+    def _must_stop(self, error: Exception, known: bool = False) -> bool:
+        """True when the next page would probably fail too.
+
+        A known problem is a page that has already used its tries without an answer. It says
+        nothing about the other pages. If it counted, two such pages could stop every check.
+        """
         if isinstance(error, TemporaryError):
+            if known:
+                return False
             self._temporary_in_a_row += 1
             return self._temporary_in_a_row >= MAX_TEMPORARY
         self._temporary_in_a_row = 0  # The website did answer.
@@ -335,6 +342,7 @@ class Scraper:
             return
         # Keep the tag of a club page that the article has left, but not of a club that is gone.
         clubs = listed.clubs | (self._memory.sent_clubs(url) & self._clubs.keys())
+        known = self._memory.has_used_tries(url, title, Failure.TEMPORARY)
         try:
             page = self._fetcher.get(url)
             if page is None:
@@ -348,7 +356,7 @@ class Scraper:
             reason = str(error) if isinstance(error, ScraperError) else type(error).__name__
             log.error("article failed, and we try it again later: %s: %s", url, reason)
             self._mark_failure(url, title, error)
-            if self._must_stop(error):
+            if self._must_stop(error, known):
                 raise
         else:
             report.new += 1

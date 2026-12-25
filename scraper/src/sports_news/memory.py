@@ -114,6 +114,11 @@ class Memory:
         tries = self._tries.get((url, title))
         return max(0.0, tries.not_before - self._clock.monotonic()) if tries else 0.0
 
+    def has_used_tries(self, url: str, title: str, kind: Failure) -> bool:
+        """True from the last allowed try until a good answer, also after the wait."""
+        tries = self._tries.get((url, title))
+        return tries is not None and tries.failures.get(kind, 0) >= kind.tries
+
     def waits_for(self, url: str, title: str) -> Failure | None:
         """The kind of failure that makes this page wait now."""
         return self._tries[url, title].waits_for if self.wait_time(url, title) else None
