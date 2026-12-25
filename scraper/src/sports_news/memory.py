@@ -35,6 +35,7 @@ class _Tries:
     # Each kind counts alone, so that an outage does not use up the tries of a broken page.
     failures: dict[Failure, int] = field(default_factory=dict)
     not_before: float = 0.0
+    waits_for: Failure | None = None
 
 
 class Memory:
@@ -103,6 +104,7 @@ class Memory:
         tries.failures[kind] = tries.failures.get(kind, 0) + 1
         if tries.failures[kind] >= kind.tries:
             tries.not_before = self._clock.monotonic() + kind.wait
+            tries.waits_for = kind
 
     def mark_good(self, url: str, title: str) -> None:
         self._tries.pop((url, title), None)
@@ -111,3 +113,7 @@ class Memory:
         """Seconds until this page may be tried again. 0 means now."""
         tries = self._tries.get((url, title))
         return max(0.0, tries.not_before - self._clock.monotonic()) if tries else 0.0
+
+    def waits_for(self, url: str, title: str) -> Failure | None:
+        """The kind of failure that makes this page wait now."""
+        return self._tries[url, title].waits_for if self.wait_time(url, title) else None
