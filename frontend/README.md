@@ -57,7 +57,8 @@ The API is described in [openapi.yaml](../contracts/api/openapi.yaml). The app c
 - An address with a league, such as `/?liga=primeira-liga`, waits for the list of leagues. An unknown league shows all news.
 - Sign-out sends the value of the cookie `XSRF-TOKEN` in the header `X-XSRF-TOKEN`, so JavaScript must be able to read that cookie. Then the app opens `redirectTo` from the answer.
 - After a sign-in that did not work, the backend opens `/?signin=failed`.
-- After any 401, the header shows "Entrar". When `/api/v1/me` fails in another way, it shows "Tentar de novo", because the user may still be signed in.
+- After a 401 of the news, the header shows "Entrar". When nobody is signed in and the news still comes, everybody can read it (`SIGN_IN_REQUIRED=false` in the backend), so the button is hidden. It comes back by itself when the news needs a sign-in again.
+- When `/api/v1/me` fails in another way, it shows "Tentar de novo", because the user may still be signed in.
 - After a sign-out, the news of the user leave the page at once.
 - Open point: when the session has already ended, "Sair" gets a 401 without `redirectTo`. The user is then signed out of the app, but not of Keycloak, so the next "Entrar" may not ask for a password.
 

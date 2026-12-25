@@ -1,13 +1,21 @@
 import { SignInRequiredError, type NewsApi } from './types';
 
-/** The same API, which also calls `onSignInRequired` after each 401. */
-export function watchSignIn(api: NewsApi, onSignInRequired: () => void): NewsApi {
+/** What an answer says about the news: we can read it, it needs a sign-in, or we don't know. */
+export type Access = 'readable' | 'sign-in' | 'unknown';
+
+/** The same API, which also calls `onAnswer` after each request. */
+export function watchSignIn(api: NewsApi, onAnswer: (access: Access) => void): NewsApi {
   async function watch<T>(request: Promise<T>, signal: AbortSignal): Promise<T> {
+    // An answer that nobody waits for can be from before a new sign-in.
+    const report = (access: Access) => {
+      if (!signal.aborted) onAnswer(access);
+    };
     try {
-      return await request;
+      const answer = await request;
+      report('readable');
+      return answer;
     } catch (error) {
-      // An answer that nobody waits for can be from before a new sign-in.
-      if (error instanceof SignInRequiredError && !signal.aborted) onSignInRequired();
+      report(error instanceof SignInRequiredError ? 'sign-in' : 'unknown');
       throw error;
     }
   }

@@ -2,8 +2,9 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { useAccount } from '../account';
+import { useLists } from '../lists';
 import type { SessionApi, User } from '../api/session';
-import { NewsApiError } from '../api/types';
+import { NewsApiError, SignInRequiredError, type NewsApi } from '../api/types';
 import { fakeApi } from '../test/articles';
 import { Account } from './Account';
 
@@ -14,26 +15,41 @@ const fakeMe = (user: User | null = { name: 'Ana' }) =>
 const fakeSignOut = () => vi.fn<SessionApi['signOut']>().mockResolvedValue(LOGOUT);
 
 interface HeaderProps {
+  newsApi: NewsApi;
   signInUrl: string | null;
   session: SessionApi | null;
   openPage: (address: string) => void;
   onNotice: (text: string | null) => void;
 }
 
-const newsApi = fakeApi();
+/** Every request for the lists fails with this error. */
+function failing(error: Error): NewsApi {
+  const fail = async () => Promise.reject(error);
+  return fakeApi({ listLeagues: fail, listClubs: fail });
+}
+const READABLE = fakeApi();
+const CLOSED = failing(new SignInRequiredError());
+const BROKEN = failing(new NewsApiError('broken'));
 
-/** The account as the app uses it. */
-function Header({ signInUrl, session, openPage, onNotice }: HeaderProps) {
+/** The account as the app uses it, with the lists as the news. */
+function Header({ newsApi, signInUrl, session, openPage, onNotice }: HeaderProps) {
   const account = useAccount({ newsApi, session, openPage, onNotice });
+  useLists(account.api);
   return <Account signInUrl={signInUrl} account={account} onNotice={onNotice} />;
 }
 
-function show(getMe = fakeMe(), signOut = fakeSignOut()) {
+function show(getMe = fakeMe(), signOut = fakeSignOut(), newsApi = READABLE) {
   const openPage = vi.fn<(address: string) => void>();
   const onNotice = vi.fn<(text: string | null) => void>();
   const session = { getMe, signOut };
   const view = render(
-    <Header signInUrl="/sign-in" session={session} openPage={openPage} onNotice={onNotice} />,
+    <Header
+      newsApi={newsApi}
+      signInUrl="/sign-in"
+      session={session}
+      openPage={openPage}
+      onNotice={onNotice}
+    />,
   );
   return { ...view, getMe, signOut, openPage, onNotice };
 }
@@ -58,9 +74,48 @@ describe('Account', () => {
     expect(screen.queryByText('Entrar')).toBeNull();
   });
 
-  it('shows "Entrar" when nobody is signed in', async () => {
-    show(fakeMe(null));
+  it.each([
+    ['needs a sign-in', CLOSED],
+    ['does not load', BROKEN],
+  ])('shows "Entrar" when nobody is signed in and the news %s', async (_name, newsApi) => {
+    show(fakeMe(null), fakeSignOut(), newsApi);
     expect(await signInLink()).toHaveAttribute('href', '/sign-in');
+  });
+
+  it('hides "Entrar" when everybody can read the news', async () => {
+    const { getMe } = show(fakeMe(null));
+    await waitFor(() => expect(getMe).toHaveBeenCalledOnce());
+    await act(async () => undefined);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('does not show "Entrar" before the first answer of the news', async () => {
+    let answer: (error: Error) => void = () => undefined;
+    const wait = new Promise<never>((_resolve, reject) => (answer = reject));
+    const newsApi = fakeApi({ listLeagues: async () => wait, listClubs: async () => wait });
+    show(fakeMe(null), fakeSignOut(), newsApi);
+    await act(async () => undefined);
+    expect(screen.queryByRole('link')).toBeNull();
+    await act(async () => answer(new SignInRequiredError()));
+    expect(await signInLink()).toBeVisible();
+  });
+
+  it.each([
+    ['another error', new NewsApiError('broken'), false],
+    ['a 401', new SignInRequiredError(), true],
+  ])('believes one readable answer and %s', async (_name, error, visible) => {
+    // The other list is readable, in both orders.
+    for (const failed of ['listLeagues', 'listClubs']) {
+      const { unmount } = show(
+        fakeMe(null),
+        fakeSignOut(),
+        fakeApi({ [failed]: async () => Promise.reject(error) }),
+      );
+      await act(async () => undefined);
+      expect(screen.queryAllByRole('link')).toHaveLength(visible ? 1 : 0);
+      unmount();
+    }
   });
 
   it('does not say that the user is signed out when the backend fails, and can ask again', async () => {
@@ -90,7 +145,8 @@ describe('Account', () => {
   });
 
   it('shows "Entrar" when the answer after a failure is a 401', async () => {
-    show(fakeMe(null).mockRejectedValueOnce(new NewsApiError('broken')));
+    const getMe = fakeMe(null).mockRejectedValueOnce(new NewsApiError('broken'));
+    show(getMe, fakeSignOut(), BROKEN);
     await userEvent.click(await screen.findByRole('button', { name: /Tentar de novo/ }));
     expect(await signInLink()).toBeVisible();
   });
@@ -181,7 +237,13 @@ describe('Account', () => {
   it('keeps the message of the demo, which has no backend', async () => {
     const onNotice = vi.fn<(text: string | null) => void>();
     render(
-      <Header signInUrl={null} session={null} openPage={() => undefined} onNotice={onNotice} />,
+      <Header
+        newsApi={READABLE}
+        signInUrl={null}
+        session={null}
+        openPage={() => undefined}
+        onNotice={onNotice}
+      />,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Entrar' }));
     expect(onNotice).toHaveBeenCalledWith(
