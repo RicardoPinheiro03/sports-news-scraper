@@ -10,8 +10,8 @@ from collections.abc import Iterator
 
 import pytest
 from account import Account, sign_in_first_time
-from app import DEPLOY, App, wait_for
-from playwright.sync_api import BrowserContext, expect, sync_playwright
+from app import DEPLOY, App, open_browser, wait_for
+from playwright.sync_api import Browser, BrowserContext, Playwright, expect
 
 APP = "https://news.test"
 SIGN_IN = "https://sign-in.test"
@@ -33,22 +33,18 @@ def public(tmp_path_factory: pytest.TempPathFactory) -> Iterator[App]:
 
 
 @pytest.fixture
-def internet(public: App) -> Iterator[BrowserContext]:
+def internet(public: App, playwright: Playwright) -> Iterator[BrowserContext]:
     """A browser somewhere on the internet."""
     names = ",".join(
         f"MAP {name}.test:{port} 127.0.0.1:{way}"
         for name in ("news", "sign-in")
         for port, way in WAYS.items()
     )
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            executable_path=os.environ.get("E2E_BROWSER"),
-            args=[f"--host-resolver-rules={names}", "--no-proxy-server"],
-        )
-        context = browser.new_context(locale="pt-PT", ignore_https_errors=True)
-        context.set_default_timeout(20_000)
-        yield context
-        browser.close()
+    browser = open_browser(playwright, f"--host-resolver-rules={names}", "--no-proxy-server")
+    context = browser.new_context(locale="pt-PT", ignore_https_errors=True)
+    context.set_default_timeout(20_000)
+    yield context
+    browser.close()
 
 
 def _curl(address: str, *options: str) -> str:
@@ -120,19 +116,17 @@ def test_headers_of_a_stranger_change_no_address(public: App) -> None:
     assert "evil" not in answer
 
 
-def test_owner_reaches_the_admin_pages_on_the_server(public: App) -> None:
+def test_owner_reaches_the_admin_pages_on_the_server(public: App, browser: Browser) -> None:
     for _ in range(2):  # A second run changes nothing.
         assert f"{ADMIN}/admin/" in public.run(DEPLOY / "admin-address.sh")
     password = public.compose("exec", "-T", "keycloak", "printenv", "KC_BOOTSTRAP_ADMIN_PASSWORD")
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=os.environ.get("E2E_BROWSER"))
-        page = browser.new_page()
-        page.goto(f"{ADMIN}/admin/")
-        page.locator("#username").fill("admin")
-        page.locator("#password").fill(password.strip())
-        page.locator("#kc-login").click()
-        expect(page.get_by_test_id("nav-item-realms").first).to_be_visible(timeout=30_000)
-        browser.close()
+    page = browser.new_page()
+    page.goto(f"{ADMIN}/admin/")
+    page.locator("#username").fill("admin")
+    page.locator("#password").fill(password.strip())
+    page.locator("#kc-login").click()
+    expect(page.get_by_test_id("nav-item-realms").first).to_be_visible(timeout=30_000)
+    page.close()
 
 
 def test_certificates_stay_after_a_restart(public: App) -> None:

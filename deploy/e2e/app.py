@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from playwright.sync_api import BrowserContext
+from playwright.sync_api import Browser, BrowserContext, Playwright
 
 DEPLOY = Path(__file__).parents[1]
 PROJECT = "sports-news-e2e"
@@ -40,6 +40,11 @@ def wait_for[T](what: str, look: Callable[[], T | None], seconds: float = 60) ->
         if time.monotonic() > end:
             raise AssertionError(f"waited {seconds:.0f} seconds for: {what}")
         time.sleep(0.5)
+
+
+def open_browser(playwright: Playwright, *args: str) -> Browser:
+    # E2E_BROWSER is the path of an installed Chromium. Without it, Playwright uses its own.
+    return playwright.chromium.launch(executable_path=os.environ.get("E2E_BROWSER"), args=args)
 
 
 def news(number: str, **changes: object) -> dict[str, Any]:
