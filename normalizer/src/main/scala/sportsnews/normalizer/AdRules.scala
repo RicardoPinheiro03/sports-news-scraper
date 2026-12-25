@@ -211,15 +211,17 @@ object AdRules:
       "pub",
       "publicidade",
       "subscreva a newsletter",
-      "subscreva a nossa newsletter"
+      "subscreva a nossa newsletter",
+      // The link in an Instagram post. The words and the author of the post stay.
+      "ver esta publicacao no instagram"
     )
   )
 
-  /** Extra rules for one website. They are empty for now, because we have not seen the real ad
-    * markup of these websites yet. Add a rule only after you saw it on a page.
-    */
+  /** Extra rules for one website. Add a rule only after you saw it on a page. */
   val extras: Map[String, AdRules] = Map(
-    "abola" -> empty,
+    // The link around a card with another article, in the middle of the text. Seen on 2026-12-25.
+    // It would also remove another short element with this name.
+    "abola" -> empty.copy(boxNames = BoxNames(Set("group/article"), Set.empty)),
     "record" -> empty
   )
 

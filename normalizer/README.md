@@ -112,6 +112,6 @@ A message that is too large never reaches our code. For that, gRPC writes its ow
 
 ## Known gaps
 
-- The ad rules were tested only with made-up HTML. The lists for A Bola and Record are empty until we see their real pages.
+- The ad rules know only what was seen on some real pages of A Bola and Record on 2026-12-25. The own list of Record is still empty, because the general rules were enough.
 - An article with thousands of unfinished tags, such as `<b/x=`, takes about 9 seconds. Eight at the same time are slower than the 10 seconds that the middleware waits.
 - A box with a general text name and an ad name, such as `id="content" class="ad-container"`, is removed, also when it has article text.
