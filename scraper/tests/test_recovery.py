@@ -369,6 +369,60 @@ def test_new_articles_do_not_wait_a_day_when_the_whole_website_breaks(
     assert {name for name, _ in sent(publisher)} == {"b-1", "g-1", "p-1"}
 
 
+@pytest.mark.parametrize("silent", [(BENFICA, BRAGA), (BRAGA, PORTO)])
+def test_clubs_that_never_answer_do_not_stop_the_news_of_the_others(
+    scraper: Scraper,
+    website: FakeWebsite,
+    publisher: ListPublisher,
+    clock: FakeClock,
+    clubs: dict[str, str],
+    silent: tuple[str, str],
+) -> None:
+    good, *_ = add_clubs(website, clubs, 3)
+    website.pages |= dict.fromkeys(silent, httpx.Response(503))
+    for number in range(8):
+        name = f"n-{number}"
+        website.pages |= {
+            LATEST: links(name),
+            good: links(name),
+            f"/noticias/{name}": website.pages["/noticias/b-2"],
+        }
+        scraper.check()
+        clock.sleep(HOUR)  # The checks are slow, so the wait of a silent club is always over.
+        # The first three checks stop, because it can be a problem of the whole website.
+        assert (name in {article for article, _ in sent(publisher)}) == (number >= 3)
+
+
+def test_articles_that_never_answer_do_not_stop_the_others(
+    scraper: Scraper, website: FakeWebsite, publisher: ListPublisher, clock: FakeClock
+) -> None:
+    dead = ("dead-1", "dead-2")
+    website.pages |= {f"/noticias/{name}": httpx.Response(503) for name in dead}
+    # The oldest article is the last one in the list, and it is read first.
+    website.pages |= dict.fromkeys((BENFICA, BRAGA, PORTO), links("b-2", *dead))
+    for _ in range(3):
+        scraper.check()
+        clock.sleep(HOUR)
+    assert not publisher.articles
+    scraper.check()
+    assert [name for name, _ in sent(publisher)] == ["b-2"]
+
+
+def test_two_new_problems_still_stop_the_check(scraper: Scraper, website: FakeWebsite) -> None:
+    website.pages[BENFICA] = httpx.Response(503)
+    for _ in range(3):
+        scraper.check()
+    website.pages |= {
+        LATEST: links("new"),
+        BRAGA: httpx.Response(503),
+        PORTO: httpx.Response(503),
+    }
+    before = len(website.requests)
+    report, wait = scraper.check()
+    assert report.error is not None and wait == 600
+    assert not any(path.startswith("/noticias/") for path in website.paths()[before:])
+
+
 def test_counting_the_pages_stops_when_the_website_is_down(
     scraper: Scraper, website: FakeWebsite
 ) -> None:

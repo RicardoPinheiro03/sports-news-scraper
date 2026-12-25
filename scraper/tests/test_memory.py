@@ -88,6 +88,17 @@ def test_says_which_failure_makes_a_page_wait(memory: Memory, clock: FakeClock) 
     assert memory.waits_for("page", "") is Failure.BROKEN
 
 
+def test_used_tries_stay_used_until_a_good_answer(memory: Memory, clock: FakeClock) -> None:
+    for _ in range(3):
+        assert not memory.has_used_tries("page", "", Failure.TEMPORARY)
+        memory.mark_failed("page", "", Failure.TEMPORARY)
+    clock.sleep(3600)
+    assert memory.has_used_tries("page", "", Failure.TEMPORARY)
+    assert not memory.has_used_tries("page", "", Failure.BROKEN)
+    memory.mark_good("page", "")
+    assert not memory.has_used_tries("page", "", Failure.TEMPORARY)
+
+
 def test_a_good_answer_deletes_the_failures(memory: Memory) -> None:
     for _ in range(5):
         memory.mark_failed(URL, "A", Failure.BLOCKED)
