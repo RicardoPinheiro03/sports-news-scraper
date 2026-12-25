@@ -164,6 +164,19 @@ npx playwright install chromium
 npm run e2e -- --trace off
 ```
 
+For all parts together, in the `deploy/` folder. All but the first four need Docker, and the last two take several minutes.
+
+```bash
+uv sync
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy demo setup e2e tests
+uv run pytest
+./new-env.sh            # only when there is no .env
+docker compose build
+uv run pytest e2e       # E2E_BROWSER=/opt/pw-browsers/chromium in Claude's cloud
+```
+
 ## Code rules
 
 - Scraper: Python 3.13 or newer, type hints on all functions, PEP 8 enforced by Ruff.

@@ -337,6 +337,7 @@ One repository, with one folder per app. A folder is created when its first task
  backend/      Java, Spring Boot
  frontend/     React
  contracts/    message formats that the apps share (RabbitMQ, gRPC, API)
+ deploy/       Docker Compose for all parts, and the end-to-end tests
 ```
 
 ## Data model

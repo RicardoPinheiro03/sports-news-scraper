@@ -1,0 +1,332 @@
+# Runs the whole app on one computer. Run ./new-env.sh first: it makes the file .env.
+#
+# COMPOSE_PROFILES in .env chooses the news:
+#   demo   a made-up newspaper website, without any request to the internet
+#   live   the real websites
+#
+# Only two ports are open, and only for this computer: the app and the sign-in.
+name: sports-news-app
+
+x-service: &service
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+# Our own apps need no rights on the system, and no files that stay.
+x-app: &app
+  <<: *service
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+
+# A job runs at each start and then ends. A second run changes nothing.
+x-job: &job
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  restart: on-failure:5
+  logging: *logging
+
+services:
+  # The news: from the websites to the databases
+
+  abola:
+    extends: { file: ../scraper/compose.yaml, service: abola }
+    profiles: [live]
+    networks: [websites]
+    depends_on: &queues
+      # The middleware makes the queues. Before that, nothing can be delivered.
+      middleware:
+        condition: service_healthy
+
+  record:
+    extends: { file: ../scraper/compose.yaml, service: record }
+    profiles: [live]
+    networks: [websites]
+    depends_on: *queues
+
+  # The same scrapers, in a network without internet. There, www.abola.pt and www.record.pt are
+  # the container "demo-website".
+  abola-demo: &scraper-demo
+    extends: { file: ../scraper/compose.yaml, service: abola }
+    profiles: [demo]
+    networks: [demo]
+    environment:
+      SSL_CERT_FILE: /certificate/cert.pem
+    volumes:
+      - ./demo/config:/config:ro
+      - demo-certificate:/certificate:ro
+    depends_on:
+      <<: *queues
+      demo-website:
+        condition: service_healthy
+
+  record-demo:
+    <<: *scraper-demo
+    extends: { file: ../scraper/compose.yaml, service: record }
+
+  demo-website:
+    <<: *app
+    image: python:3.13-slim
+    profiles: [demo]
+    command: ["python", "/website.py", "/certificate"]
+    networks:
+      demo:
+        aliases: [www.abola.pt, www.record.pt]
+    volumes:
+      - ./demo/website.py:/website.py:ro
+      - demo-certificate:/certificate
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "python", "/website.py", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+  rabbitmq:
+    <<: *service
+    extends: { file: ../scraper/compose.yaml, service: rabbitmq }
+    networks: [default, websites, demo]
+    mem_limit: 512m
+    healthcheck:
+      # Not rabbitmq-diagnostics: when it runs before the server, it creates the cookie file as
+      # root, and then the server can't start.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5672"]
+
+  middleware:
+    <<: *app
+    build: ../middleware
+    image: sports-news-middleware
+    environment:
+      RABBITMQ_URL: "amqp://${RABBITMQ_USER:?run ./new-env.sh first}:${RABBITMQ_PASSWORD:?run ./new-env.sh first}@rabbitmq:5672/"
+      DATABASE_URL: "postgres://middleware:${MIDDLEWARE_DB_PASSWORD:?run ./new-env.sh first}@postgres:5432/news"
+      REDIS_URL: redis://redis:6379/0
+      NORMALIZER_ADDR: normalizer:50051
+      S3_ENDPOINT: http://garage:3900
+      S3_ACCESS_KEY: "${STORAGE_WRITE_KEY:?run ./new-env.sh first}"
+      S3_SECRET_KEY: "${STORAGE_WRITE_SECRET:?run ./new-env.sh first}"
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      garage: { condition: service_healthy }
+      normalizer: { condition: service_healthy }
+    mem_limit: 256m
+    stop_grace_period: 30s
+
+  normalizer:
+    <<: *app
+    build:
+      context: ..
+      dockerfile: normalizer/Dockerfile
+    image: sports-news-normalizer
+    mem_limit: 512m
+    stop_grace_period: 30s
+
+  # Databases and storage
+
+  postgres:
+    <<: *service
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?run ./new-env.sh first}"
+      MIDDLEWARE_DB_PASSWORD: "${MIDDLEWARE_DB_PASSWORD:?run ./new-env.sh first}"
+      KEYCLOAK_DB_PASSWORD: "${KEYCLOAK_DB_PASSWORD:?run ./new-env.sh first}"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Runs only at the first start.
+      - ./setup/databases.sh:/docker-entrypoint-initdb.d/databases.sh:ro
+    mem_limit: 768m
+    healthcheck:
+      # The address 127.0.0.1 is not open during the first setup, so this waits for the real start.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 10s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+
+  redis:
+    <<: *service
+    image: redis:8-alpine
+    # Only a copy of the newest news. The middleware fills it again after a loss.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    mem_limit: 256m
+    healthcheck: &redis-health
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+  garage:
+    <<: *service
+    image: dxflrs/garage:v2.6.0
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_DEFAULT_BUCKET: articles
+      GARAGE_DEFAULT_ACCESS_KEY: "${STORAGE_WRITE_KEY:?run ./new-env.sh first}"
+      GARAGE_DEFAULT_SECRET_KEY: "${STORAGE_WRITE_SECRET:?run ./new-env.sh first}"
+      GARAGE_RPC_SECRET: "${GARAGE_RPC_SECRET:?run ./new-env.sh first}"
+      GARAGE_ADMIN_TOKEN: "${GARAGE_ADMIN_TOKEN:?run ./new-env.sh first}"
+    volumes:
+      - ./setup/garage.toml:/etc/garage.toml:ro
+      - garage-data:/data
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+
+  # Makes the database user that can only read, for the backend.
+  database-reader:
+    <<: *job
+    image: postgres:17-alpine
+    command: ["sh", "/database-reader.sh"]
+    # No database runs here. Without this line, each start leaves an empty volume behind.
+    tmpfs:
+      - /var/lib/postgresql/data
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: news
+      PGPASSWORD: "${POSTGRES_PASSWORD:?run ./new-env.sh first}"
+      READER_DB_PASSWORD: "${READER_DB_PASSWORD:?run ./new-env.sh first}"
+    volumes:
+      - ./setup/database-reader.sh:/database-reader.sh:ro
+      - ../contracts/storage/reader.sql:/reader.sql:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      # It makes the tables.
+      middleware: { condition: service_healthy }
+
+  # Makes the storage key that can only read, for the backend.
+  storage-reader:
+    <<: *job
+    image: python:3.13-slim
+    command: ["python", "/storage_reader.py"]
+    environment:
+      GARAGE_ADMIN_URL: http://garage:3903
+      GARAGE_ADMIN_TOKEN: "${GARAGE_ADMIN_TOKEN:?run ./new-env.sh first}"
+      STORAGE_BUCKET: articles
+      STORAGE_READ_KEY: "${STORAGE_READ_KEY:?run ./new-env.sh first}"
+      STORAGE_READ_SECRET: "${STORAGE_READ_SECRET:?run ./new-env.sh first}"
+    volumes:
+      - ./setup/storage_reader.py:/storage_reader.py:ro
+    depends_on:
+      garage: { condition: service_healthy }
+
+  # The app for the user
+
+  keycloak:
+    <<: *service
+    image: keycloak/keycloak:26.4
+    command: ["start", "--import-realm"]
+    environment:
+      KC_HOSTNAME: "http://localhost:${SIGN_IN_PORT:-8180}"
+      # No HTTPS: the port is open only for this computer.
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: "${KEYCLOAK_DB_PASSWORD:?run ./new-env.sh first}"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: "${KEYCLOAK_ADMIN_PASSWORD:?run ./new-env.sh first}"
+      # These fill the names in the realm file.
+      APP_URL: "http://localhost:${APP_PORT:-8080}"
+      KEYCLOAK_CLIENT_SECRET: "${KEYCLOAK_CLIENT_SECRET:?run ./new-env.sh first}"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-not-set}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-not-set}"
+      ANDROID_REDIRECT_URL: "http://localhost:${APP_PORT:-8080}/android"
+    volumes:
+      - ../backend/keycloak/sports-news-realm.json:/opt/keycloak/data/import/sports-news-realm.json:ro
+    ports:
+      - "127.0.0.1:${SIGN_IN_PORT:-8180}:8080"
+    depends_on:
+      postgres: { condition: service_healthy }
+    mem_limit: 1g
+    healthcheck:
+      # The image has no curl.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+      start_interval: 3s
+
+  session-redis:
+    <<: *service
+    image: redis:8-alpine
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$SESSION_REDIS_PASSWORD\""]
+    environment:
+      SESSION_REDIS_PASSWORD: "${SESSION_REDIS_PASSWORD:?run ./new-env.sh first}"
+    volumes:
+      - session-data:/data
+    mem_limit: 128m
+    healthcheck: *redis-health
+
+  backend:
+    <<: *app
+    build: ../backend
+    image: sports-news-backend
+    environment:
+      APP_URL: "http://localhost:${APP_PORT:-8080}"
+      KEYCLOAK_ISSUER: "http://localhost:${SIGN_IN_PORT:-8180}/realms/sports-news"
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080/realms/sports-news
+      KEYCLOAK_CLIENT_SECRET: "${KEYCLOAK_CLIENT_SECRET:?run ./new-env.sh first}"
+      SESSION_REDIS_HOST: session-redis
+      SESSION_REDIS_PASSWORD: "${SESSION_REDIS_PASSWORD:?run ./new-env.sh first}"
+      DATABASE_URL: jdbc:postgresql://postgres:5432/news
+      DATABASE_USER: news_reader
+      DATABASE_PASSWORD: "${READER_DB_PASSWORD:?run ./new-env.sh first}"
+      REDIS_HOST: redis
+      STORAGE_ENDPOINT: http://garage:3900
+      STORAGE_ACCESS_KEY: "${STORAGE_READ_KEY:?run ./new-env.sh first}"
+      STORAGE_SECRET_KEY: "${STORAGE_READ_SECRET:?run ./new-env.sh first}"
+    depends_on:
+      database-reader: { condition: service_completed_successfully }
+      storage-reader: { condition: service_completed_successfully }
+      session-redis: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+    mem_limit: 768m
+    stop_grace_period: 35s
+
+  web:
+    <<: *app
+    build:
+      context: ..
+      dockerfile: deploy/web/Dockerfile
+    image: sports-news-web
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    depends_on:
+      backend: { condition: service_healthy }
+    mem_limit: 128m
+
+networks:
+  default:
+  # The scrapers read pages from strangers, so they can reach only RabbitMQ and the internet.
+  websites:
+  # No way out: the made-up news never touches a real website.
+  demo:
+    internal: true
+
+volumes:
+  rabbitmq-data:
+  postgres-data:
+  garage-data:
+  session-data:
+  demo-certificate:
