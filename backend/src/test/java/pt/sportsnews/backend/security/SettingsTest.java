@@ -58,11 +58,28 @@ class SettingsTest {
         .run(context -> {
           SecurityProperties settings = context.getBean(SecurityProperties.class);
           assertThat(settings.url()).isEqualTo("https://news.invalid");
+          assertThat(settings.signInRequired()).isTrue();
           assertThat(settings.keycloak().internalUrl())
               .isEqualTo("https://sign-in.invalid/realms/sports-news");
           assertThat(settings.keycloak().clientId()).isEqualTo("sports-news-pwa");
           assertThat(settings.sessionRedis().port()).isEqualTo(6379);
         });
+  }
+
+  @Test
+  void opensTheNewsOnlyWhenTheSettingSaysSo() {
+    app.withPropertyValues(ENVIRONMENT)
+        .withPropertyValues("SIGN_IN_REQUIRED=false")
+        .run(context ->
+            assertThat(context.getBean(SecurityProperties.class).signInRequired()).isFalse());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "fals"})
+  void neverTakesAWrongValueAsAnOpenApp(String value) {
+    app.withPropertyValues(ENVIRONMENT)
+        .withPropertyValues("SIGN_IN_REQUIRED=" + value)
+        .run(context -> assertThat(context).hasFailed());
   }
 
   @ParameterizedTest

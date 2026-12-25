@@ -31,7 +31,7 @@ The API that gives the news to the PWA and, later, to the Android app. It only r
 | `GET /api/v1/me` | The signed-in user |
 | `POST /api/v1/sign-out` | Ends the session. Browser only |
 
-Every address needs a sign-in. A session ends after 12 hours without use, and always after 7 days.
+Every address needs a sign-in. With `SIGN_IN_REQUIRED=false`, everybody can read the articles and the lists, but the live news and the account still need one. A session ends after 12 hours without use, and always after 7 days.
 
 A list comes from Redis only for all news or for one club, and only when Redis has the whole page. Every other filter goes to PostgreSQL.
 
@@ -54,6 +54,7 @@ All settings are environment variables. The first five are required.
 | `KEYCLOAK_CLIENT_SECRET` | | |
 | `SESSION_REDIS_HOST` | | Not the Redis with the news |
 | `SESSION_REDIS_PASSWORD` | | |
+| `SIGN_IN_REQUIRED` | `true` | `false` opens the news to everybody who can reach the backend. Use it only for made-up news |
 | `SESSION_REDIS_PORT` | `6379` | |
 | `KEYCLOAK_INTERNAL_URL` | the issuer | The address of the same realm for the backend, inside Docker |
 | `KEYCLOAK_CLIENT_ID` | `sports-news-pwa` | |

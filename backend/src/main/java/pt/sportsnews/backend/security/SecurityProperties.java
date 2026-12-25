@@ -15,11 +15,14 @@ import org.springframework.validation.annotation.Validated;
  * The settings for sign-in and sessions.
  *
  * @param url the address of the app in the browser
+ * @param signInRequired false opens the news to everybody. The account and the live stream still
+ *     need a sign-in. It is not a {@code boolean}, because then an empty value would mean false.
  */
 @Validated
 @ConfigurationProperties("app")
 record SecurityProperties(
     @Pattern(regexp = ADDRESS, message = ADDRESS_MESSAGE) String url,
+    @NotNull Boolean signInRequired,
     @Valid @NotNull Keycloak keycloak,
     @Valid @NotNull Session session,
     @Valid @NotNull SessionRedis sessionRedis) {
