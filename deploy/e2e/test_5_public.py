@@ -158,7 +158,7 @@ def test_everybody_reads_the_news_only_while_it_is_open(
 
     def shown() -> bool:
         page.goto(APP)
-        expect(page.locator("article, .message").first).to_be_visible()
+        expect(page.locator('.feed[aria-busy="false"]')).to_be_visible()
         return title.count() > 0
 
     wait_for("the news for a visitor", shown)
