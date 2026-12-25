@@ -67,7 +67,8 @@ def news(number: str, **changes: object) -> dict[str, Any]:
 class App:
     """Its own project, volumes and ports, so it does not touch an app that already runs."""
 
-    def __init__(self, folder: Path, public: bool = False) -> None:
+    def __init__(self, folder: Path, public: bool = False, **environ: str) -> None:
+        """`environ` changes settings of Compose, for example COMPOSE_PROFILES."""
         env_file = folder / "env"
         mode = PUBLIC if public else ()
         subprocess.run([DEPLOY / "new-env.sh", *mode, env_file], check=True, capture_output=True)
@@ -88,6 +89,7 @@ class App:
         if public:
             files = "compose.yaml:compose.public.yaml:e2e/compose.public-test.yaml"
             self._environ |= {"COMPOSE_FILE": files, "COMPOSE_PROJECT_NAME": f"{PROJECT}-public"}
+        self._environ |= environ
 
     def run(self, *command: str | Path, text: str | None = None, seconds: float = 120) -> str:
         done = subprocess.run(

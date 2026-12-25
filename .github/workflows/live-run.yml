@@ -1,0 +1,54 @@
+name: Live run
+
+# Runs all parts with real news, so it never runs by itself. Start it by hand, or add the label
+# "live-check" to a pull request: then it reads only two clubs.
+on:
+  workflow_dispatch:
+    inputs:
+      clubs:
+        description: Names from the club map, with spaces. Empty means all clubs
+        default: benfica arouca
+      checks:
+        description: Checks of each website
+        default: "2"
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+# "Live check" uses the same two groups, so only one of them reads a website at a time. A workflow
+# and a job can each hold one group. Another label must not wait here, so it gets its own group.
+concurrency: >-
+  ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'live-check')
+  && 'live-check-abola' || github.run_id }}
+
+jobs:
+  all-parts:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'live-check'
+    concurrency: live-check-record
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: deploy
+    env:
+      CLUBS: ${{ github.event_name == 'pull_request' && 'benfica arouca' || inputs.clubs }}
+      CHECKS: ${{ inputs.checks || '2' }}
+      PYTHONPATH: e2e
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: pipx install uv==0.11.32
+      - run: uv sync --locked
+      - run: uv run playwright install --with-deps --only-shell chromium
+      - run: ./new-env.sh
+      - run: docker compose build
+      # This repo is public, and so are its logs. The script prints no titles and no article text.
+      - name: Run all parts with real news
+        shell: bash # Without this, "tee" hides a problem.
+        run: |
+          read -ra clubs <<< "$CLUBS"
+          uv run python live/run.py --clubs "${clubs[@]}" --checks "$CHECKS" --minutes 120 \
+            | tee -a "$GITHUB_STEP_SUMMARY"

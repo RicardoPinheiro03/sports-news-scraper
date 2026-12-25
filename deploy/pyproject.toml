@@ -6,6 +6,8 @@ requires-python = ">=3.13"
 
 [dependency-groups]
 dev = [
+    "lxml>=6.0",
+    "lxml-stubs>=0.5.1",
     "mypy>=1.17",
     "playwright==1.63.0",
     "pytest>=8.4",
@@ -28,10 +30,10 @@ select = ["E", "F", "I", "UP", "B", "ANN", "S", "DTZ", "SIM"]
 
 [tool.mypy]
 strict = true
-mypy_path = ["demo", "setup", "e2e"]
+mypy_path = ["demo", "setup", "e2e", "live"]
 explicit_package_bases = true
 
 [tool.pytest.ini_options]
 # The end-to-end tests need Docker and the images. Run them with `uv run pytest e2e`.
 testpaths = ["tests"]
-pythonpath = ["demo", "setup", "e2e"]
+pythonpath = ["demo", "setup", "e2e", "live"]

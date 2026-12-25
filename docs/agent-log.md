@@ -15,3 +15,4 @@ After about 10 tasks, use this table to check the score limits in `AGENTS.md`.
 | 2026-12-25 | File that opens the made-up news to everybody (no roadmap task yet) | deploy | 3 | Opus | 1, the main session | 2 | pass on 610f7f8 |
 | 2026-12-24 | T30 PWA backend, first version | backend | 7 | Opus | 3 | 3 | pass (c18a98d) |
 | 2026-12-24 | All parts together with Docker Compose, and end-to-end tests (no roadmap task yet) | deploy | 6 | Opus | 1, the main session | 2 | verify pass on 65494a9. Code-review: all findings fixed after round 2, the last one-line fix checked by the main session only |
+| 2026-12-25 | Run of all parts with real news (no roadmap task yet) | deploy | 5 | Opus | 1, the main session | 2 | Pass for verify and code-review on a41b6cf. Its three minor findings were fixed after that |

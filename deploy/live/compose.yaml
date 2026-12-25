@@ -1,0 +1,8 @@
+# Added to ../compose.yaml by run.py, so that the scrapers read only the clubs of the run.
+services:
+  abola:
+    volumes:
+      - "${LIVE_CLUBS:?run.py sets this folder}:/config:ro"
+  record:
+    volumes:
+      - "${LIVE_CLUBS:?run.py sets this folder}:/config:ro"
