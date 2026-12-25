@@ -147,6 +147,29 @@ def test_public_mode_keeps_the_limits_and_the_certificates(tmp_path: Path) -> No
     assert public["web"]["environment"]["CERTIFICATES"] == ""
 
 
+OPEN = "compose.yaml:compose.public.yaml:compose.open.yaml"
+
+
+def test_news_is_open_only_with_the_file_for_it(tmp_path: Path) -> None:
+    for changes in ({}, PUBLIC):
+        backend = _services(tmp_path, **changes)["backend"]
+        assert "SIGN_IN_REQUIRED" not in backend["environment"]
+    for files in ("compose.yaml:compose.open.yaml", OPEN):
+        backend = _services(tmp_path, **PUBLIC | {"COMPOSE_FILE": files})["backend"]
+        assert backend["environment"]["SIGN_IN_REQUIRED"] == "false"
+
+
+def test_real_scrapers_never_start_while_the_news_is_open(tmp_path: Path) -> None:
+    both = {"COMPOSE_PROFILES": "demo,live"}
+    closed = _services(tmp_path, **PUBLIC | both)
+    opened = _services(tmp_path, **PUBLIC | both | {"COMPOSE_FILE": OPEN})
+    stopped = {name for name, service in opened.items() if service.get("scale") == 0}
+    assert stopped == {
+        name for name, service in closed.items() if service.get("profiles") == ["live"]
+    }
+    assert stopped == {"abola", "record"}
+
+
 @pytest.mark.parametrize("name", ["APP_HOST", "SIGN_IN_HOST"])
 def test_public_mode_does_not_start_without_a_name(tmp_path: Path, name: str) -> None:
     done = _config(tmp_path, _settings(**PUBLIC | {name: ""}))

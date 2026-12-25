@@ -49,6 +49,7 @@ A second copy of the app runs in the public mode, with names that do not exist a
 27. False headers of a stranger do not change where the sign-in leads.
 28. The owner reaches the admin pages on the server itself.
 29. The certificates stay after a restart of the web server.
+30. With the file `compose.open.yaml`, a visitor reads the news without a sign-in. The account stays closed. Without the file, the news is closed again.
 
 ## Not tested here
 

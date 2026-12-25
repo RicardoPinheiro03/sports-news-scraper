@@ -73,7 +73,20 @@ Open `https://` and your app name. The certificates come from Let's Encrypt in t
 - **Admin pages:** they are closed for the internet. Run `ssh -L 8180:localhost:8180 user@server` on your own computer, and open <http://localhost:8180/admin>.
 - **Do this soon:** make your own admin account with 2FA, and delete the first one, as in [keycloak](../backend/keycloak/README.md). `add-user.sh` and `admin-address.sh` need the first one, so run them before. Later, add users in the admin pages.
 - **Firewall:** Docker opens its ports past `ufw`. That is right for 80 and 443, and all other parts have no open port. Keep the SSH port open, and use a key and no password for it.
+- **Without a sign-in:** see "Open the news to everybody" below.
 - **Certificates** are in the volume `certificates`. Let's Encrypt gives only a few for the same names each week, so don't delete the volumes again and again.
+
+## Open the news to everybody
+
+Without this step, only your accounts can read the news. For a demonstration, you can open the made-up news. Everybody with the address can then read it. The button "Entrar" stays, and signing in still works.
+
+In `.env`, add `:compose.open.yaml` to the end of the line `COMPOSE_FILE`. If there is no such line, add `COMPOSE_FILE=compose.yaml:compose.open.yaml`. Then run:
+
+```bash
+docker compose up -d --build --wait
+```
+
+To close the news again, take `:compose.open.yaml` out and run the same command. The accounts and the saved news stay. Use this only with made-up news: the scrapers of the real websites do not start in this mode, but articles that they saved before would be open too.
 
 ## Made-up or real news
 

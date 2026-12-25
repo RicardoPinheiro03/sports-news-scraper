@@ -10,7 +10,7 @@ from collections.abc import Iterator
 
 import pytest
 from account import Account, sign_in_first_time
-from app import DEPLOY, App, open_browser, wait_for
+from app import DEPLOY, App, news, open_browser, wait_for
 from playwright.sync_api import Browser, BrowserContext, Playwright, expect
 
 APP = "https://news.test"
@@ -144,3 +144,29 @@ def test_certificates_stay_after_a_restart(public: App) -> None:
     public.compose("up", "--detach", "--wait", "--no-build", "--no-deps", "--force-recreate", "web")
     assert fingerprint() == before
     assert _status(APP) == 200
+
+
+def test_everybody_reads_the_news_only_while_it_is_open(
+    public: App, internet: BrowserContext
+) -> None:
+    article = news("aberta")
+    public.publish(article)
+    page = internet.new_page()
+
+    public.open_news(everybody=True)
+    title = page.get_by_role("link", name=str(article["title_raw"]))
+
+    def shown() -> bool:
+        page.goto(APP)
+        expect(page.locator("article, .message").first).to_be_visible()
+        return title.count() > 0
+
+    wait_for("the news for a visitor", shown)
+    title.click()
+    expect(page.get_by_text("Texto de teste aberta.")).to_be_visible()
+    assert _status(f"{APP}/api/v1/me") == 401
+
+    public.open_news(everybody=False)
+    assert _status(f"{APP}/api/v1/articles") == 401
+    page.goto(APP)
+    expect(page.get_by_text("carrega em Entrar")).to_be_visible()

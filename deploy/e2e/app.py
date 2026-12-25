@@ -15,6 +15,7 @@ PROJECT = "sports-news-e2e"
 APP_URL = "http://localhost:18080"
 SIGN_IN_URL = "http://localhost:18180"
 PUBLIC = ("--public", "news.test", "sign-in.test")
+OPEN = ":compose.open.yaml"
 SETTINGS = {"APP_PORT=8080": "APP_PORT=18080", "SIGN_IN_PORT=8180": "SIGN_IN_PORT=18180"}
 # The public mode has its own port for the admin pages, because both apps run at the same time.
 PUBLIC_SETTINGS = {"SIGN_IN_PORT=8180": "SIGN_IN_PORT=18280"}
@@ -117,6 +118,12 @@ class App:
 
     def start_part(self, name: str) -> None:
         self.compose("up", "--detach", "--wait", "--no-build", "--no-deps", name, seconds=300)
+
+    def open_news(self, everybody: bool) -> None:
+        """Start the backend again with or without the file that opens the news."""
+        files = self._environ["COMPOSE_FILE"].removesuffix(OPEN)
+        self._environ["COMPOSE_FILE"] = files + OPEN * everybody
+        self.start_part("backend")
 
     def in_scraper(self, code: str, text: str | None = None) -> str:
         """Run Python in a new container with the image and the network of a scraper."""

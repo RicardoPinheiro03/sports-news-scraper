@@ -11,5 +11,6 @@ After about 10 tasks, use this table to check the score limits in `AGENTS.md`.
 | 2026-12-24 | T01 to T05: first scraper version | scraper | 7 | Opus, with Sonnet for 3 pieces | 5 | 4 | Pass for verify and code-review on 3679451. Two small problems are left for a next change |
 | 2026-12-25 | Setting that opens the news without a sign-in (no roadmap task yet) | backend | 5 | Opus | 1, the main session | | |
 | 2026-12-25 | Public mode with HTTPS (no roadmap task yet) | deploy | 6 | Opus | 1, the main session | 2 | pass on b32c62a |
+| 2026-12-25 | File that opens the made-up news to everybody (no roadmap task yet) | deploy | 3 | Opus | 1, the main session | | |
 | 2026-12-24 | T30 PWA backend, first version | backend | 7 | Opus | 3 | 3 | pass (c18a98d) |
 | 2026-12-24 | All parts together with Docker Compose, and end-to-end tests (no roadmap task yet) | deploy | 6 | Opus | 1, the main session | 2 | verify pass on 65494a9. Code-review: all findings fixed after round 2, the last one-line fix checked by the main session only |
