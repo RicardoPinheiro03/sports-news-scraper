@@ -1,0 +1,15 @@
+# Opens the news to everybody, without a sign-in. Only for made-up news.
+#
+# To use it, add ":compose.open.yaml" to the end of COMPOSE_FILE in .env. To close the news again,
+# take it out. Then run: docker compose up --detach --wait
+services:
+  backend:
+    environment:
+      SIGN_IN_REQUIRED: "false"
+
+  # Strangers must not read the articles of the real newspapers, so their scrapers never start here.
+  abola:
+    scale: 0
+
+  record:
+    scale: 0
